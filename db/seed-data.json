@@ -4,37 +4,37 @@
     { "slug": "bmw-m4-g82", "make": "BMW", "model": "M4", "generation": "G82", "years": "2021+", "drivetrain": "RWD / xDrive" },
     { "slug": "bmw-m240i-g42", "make": "BMW", "model": "M240i", "generation": "G42", "years": "2022+", "drivetrain": "xDrive" },
     { "slug": "bmw-x3m-f97", "make": "BMW", "model": "X3 M", "generation": "F97", "years": "2019+", "drivetrain": "xDrive" },
-    { "slug": "bmw-m135i-f20", "make": "BMW", "model": "M135i", "generation": "F20 / F21", "years": "2012–2016", "drivetrain": "RWD" },
-    { "slug": "bmw-m140i-f20", "make": "BMW", "model": "M140i", "generation": "F20 / F21", "years": "2016–2019", "drivetrain": "RWD" },
-    { "slug": "bmw-335i-e92", "make": "BMW", "model": "335i", "generation": "E90 / E92", "years": "2006–2013", "drivetrain": "RWD" },
-    { "slug": "bmw-3-e46", "make": "BMW", "model": "3 Series", "generation": "E46", "years": "1998–2006", "drivetrain": "RWD" },
-    { "slug": "bmw-3-e36", "make": "BMW", "model": "3 Series", "generation": "E36", "years": "1990–2000", "drivetrain": "RWD" },
-    { "slug": "bmw-5-f10", "make": "BMW", "model": "5 Series", "generation": "F10", "years": "2010–2017", "drivetrain": "RWD / xDrive" },
+    { "slug": "bmw-m135i-f20", "make": "BMW", "model": "M135i", "generation": "F20 / F21", "years": "2012-2016", "drivetrain": "RWD" },
+    { "slug": "bmw-m140i-f20", "make": "BMW", "model": "M140i", "generation": "F20 / F21", "years": "2016-2019", "drivetrain": "RWD" },
+    { "slug": "bmw-335i-e92", "make": "BMW", "model": "335i", "generation": "E90 / E92", "years": "2006-2013", "drivetrain": "RWD" },
+    { "slug": "bmw-3-e46", "make": "BMW", "model": "3 Series", "generation": "E46", "years": "1998-2006", "drivetrain": "RWD" },
+    { "slug": "bmw-3-e36", "make": "BMW", "model": "3 Series", "generation": "E36", "years": "1990-2000", "drivetrain": "RWD" },
+    { "slug": "bmw-5-f10", "make": "BMW", "model": "5 Series", "generation": "F10", "years": "2010-2017", "drivetrain": "RWD / xDrive" },
     { "slug": "toyota-supra-a90", "make": "Toyota", "model": "GR Supra", "generation": "A90 / A91", "years": "2019+", "drivetrain": "RWD" },
     { "slug": "audi-rs3-8y", "make": "Audi", "model": "RS3", "generation": "8Y", "years": "2021+", "drivetrain": "quattro" },
-    { "slug": "audi-rs3-8v", "make": "Audi", "model": "RS3", "generation": "8V", "years": "2015–2020", "drivetrain": "quattro" },
-    { "slug": "audi-s3-8p", "make": "Audi", "model": "S3", "generation": "8P", "years": "2006–2012", "drivetrain": "quattro" },
-    { "slug": "audi-s3-8v", "make": "Audi", "model": "S3", "generation": "8V", "years": "2013–2020", "drivetrain": "quattro" },
-    { "slug": "audi-ttrs-8j", "make": "Audi", "model": "TT RS", "generation": "8J", "years": "2009–2014", "drivetrain": "quattro" },
-    { "slug": "audi-tts-8j", "make": "Audi", "model": "TTS", "generation": "8J", "years": "2008–2014", "drivetrain": "quattro" },
-    { "slug": "audi-ttrs-8s", "make": "Audi", "model": "TT RS", "generation": "8S", "years": "2016–2023", "drivetrain": "quattro" },
+    { "slug": "audi-rs3-8v", "make": "Audi", "model": "RS3", "generation": "8V", "years": "2015-2020", "drivetrain": "quattro" },
+    { "slug": "audi-s3-8p", "make": "Audi", "model": "S3", "generation": "8P", "years": "2006-2012", "drivetrain": "quattro" },
+    { "slug": "audi-s3-8v", "make": "Audi", "model": "S3", "generation": "8V", "years": "2013-2020", "drivetrain": "quattro" },
+    { "slug": "audi-ttrs-8j", "make": "Audi", "model": "TT RS", "generation": "8J", "years": "2009-2014", "drivetrain": "quattro" },
+    { "slug": "audi-tts-8j", "make": "Audi", "model": "TTS", "generation": "8J", "years": "2008-2014", "drivetrain": "quattro" },
+    { "slug": "audi-ttrs-8s", "make": "Audi", "model": "TT RS", "generation": "8S", "years": "2016-2023", "drivetrain": "quattro" },
     { "slug": "audi-rsq3-f3", "make": "Audi", "model": "RS Q3", "generation": "F3 (83A)", "years": "2019+", "drivetrain": "quattro" },
-    { "slug": "audi-rs6-c7", "make": "Audi", "model": "RS6", "generation": "C7", "years": "2013–2018", "drivetrain": "quattro" },
-    { "slug": "vw-golf-7r", "make": "Volkswagen", "model": "Golf R", "generation": "Mk7", "years": "2013–2020", "drivetrain": "4MOTION" },
+    { "slug": "audi-rs6-c7", "make": "Audi", "model": "RS6", "generation": "C7", "years": "2013-2018", "drivetrain": "quattro" },
+    { "slug": "vw-golf-7r", "make": "Volkswagen", "model": "Golf R", "generation": "Mk7", "years": "2013-2020", "drivetrain": "4MOTION" },
     { "slug": "vw-arteon-r", "make": "Volkswagen", "model": "Arteon R", "generation": "3H", "years": "2020+", "drivetrain": "4MOTION" },
     { "slug": "nissan-gtr-r35", "make": "Nissan", "model": "GT-R", "generation": "R35", "years": "2007+", "drivetrain": "ATTESA AWD" },
-    { "slug": "nissan-skyline-r32", "make": "Nissan", "model": "Skyline GT-R", "generation": "R32", "years": "1989–1994", "drivetrain": "ATTESA AWD" },
-    { "slug": "mercedes-g-w460", "make": "Mercedes-Benz", "model": "G-Class", "generation": "W460", "years": "1979–1991", "drivetrain": "4x4" },
+    { "slug": "nissan-skyline-r32", "make": "Nissan", "model": "Skyline GT-R", "generation": "R32", "years": "1989-1994", "drivetrain": "ATTESA AWD" },
+    { "slug": "mercedes-g-w460", "make": "Mercedes-Benz", "model": "G-Class", "generation": "W460", "years": "1979-1991", "drivetrain": "4x4" },
     { "slug": "dodge-challenger-2015", "make": "Dodge", "model": "Challenger", "generation": "LC", "years": "2015+", "drivetrain": "RWD" },
     { "slug": "dodge-charger-2015", "make": "Dodge", "model": "Charger", "generation": "LD", "years": "2015+", "drivetrain": "RWD" },
-    { "slug": "ford-mustang-s550", "make": "Ford", "model": "Mustang", "generation": "S550", "years": "2015–2023", "drivetrain": "RWD" },
+    { "slug": "ford-mustang-s550", "make": "Ford", "model": "Mustang", "generation": "S550", "years": "2015-2023", "drivetrain": "RWD" },
     { "slug": "ford-f150", "make": "Ford", "model": "F-150", "generation": "", "years": "", "drivetrain": "RWD / 4x4" }
   ],
   "products": [
     {
       "slug": "bmw-m3-g80-m4-g82-xdrive-two-piece", "sku": "CDN-BMW-G8X-2P", "name": "BMW M3 G80 / M4 G82 xDrive two-piece driveshaft",
       "category": "driveshaft", "short": "Two-piece upgraded driveshaft for the S58 xDrive cars, built around a JXB Performance center support.",
-      "description_md": "The factory G8x shaft is the weak link once an S58 goes past stock power. Our two-piece upgrade replaces it with a reinforced build on a **JXB Performance** center support — same mounting points, OEM+ fitment, no cutting.\n\n- Rated for **1000HP+** builds\n- Two-piece construction with upgraded center support\n- Dynamically balanced before shipping\n- Built and tested in Poland",
+      "description_md": "The factory G8x shaft is the weak link once an S58 goes past stock power. Our two-piece upgrade replaces it with a reinforced build on a **JXB Performance** center support. same mounting points, OEM+ fitment, no cutting.\n\n- Rated for **1000HP+** builds\n- Two-piece construction with upgraded center support\n- Dynamically balanced before shipping\n- Built and tested in Poland",
       "price_eur": 1690, "pieces": 2, "power_rating_hp": 1000, "oe_numbers": [],
       "images": [{ "src": "products/bmw-m3-g80-1", "alt": "Cardanic two-piece driveshaft for BMW M3 G80 with JXB Performance center support", "reference": false }, { "src": "products/bmw-m3-g80-2", "alt": "OEM vs 1000HP+ two-piece driveshaft for BMW M3/M4 G8x", "reference": false }],
       "fitments": ["bmw-m3-g80", "bmw-m4-g82"], "lead_time_days": 10, "featured": true, "sort": 1
@@ -42,7 +42,7 @@
     {
       "slug": "bmw-m240i-g42-xdrive-two-piece", "sku": "CDN-BMW-G42-2P", "name": "BMW M240i G42 xDrive two-piece driveshaft",
       "category": "driveshaft", "short": "B58 xDrive upgrade proven on a 1400HP G42 build.",
-      "description_md": "Two-piece reinforced replacement for the G42 M240i xDrive. Our shaft has already run on a **1400HP** G42 — the same part we ship for Stage 2 and Stage 3 B58 builds.\n\n- Rated for **1000HP+**\n- JXB Performance center support\n- Direct OEM replacement\n- Dynamically balanced",
+      "description_md": "Two-piece reinforced replacement for the G42 M240i xDrive. Our shaft has already run on a **1400HP** G42. the same part we ship for Stage 2 and Stage 3 B58 builds.\n\n- Rated for **1000HP+**\n- JXB Performance center support\n- Direct OEM replacement\n- Dynamically balanced",
       "price_eur": 1590, "pieces": 2, "power_rating_hp": 1000, "oe_numbers": ["26108834586", "8834586"],
       "images": [{ "src": "products/bmw-m240i-g42-1", "alt": "Cardanic 1000HP+ two-piece driveshaft for BMW M240i G42 xDrive", "reference": false }, { "src": "products/bmw-m240i-g42-2", "alt": "Yellow flange detail on the 1400HP G42 driveshaft", "reference": false }, { "src": "products/bmw-m240i-g42-3", "alt": "BMW M240i G42 driveshaft with JXB Performance support", "reference": false }],
       "fitments": ["bmw-m240i-g42"], "lead_time_days": 10, "featured": true, "sort": 2
@@ -58,7 +58,7 @@
     {
       "slug": "bmw-m135i-f20-two-piece", "sku": "CDN-BMW-F20-N55", "name": "BMW M135i F20 / F21 (N55) two-piece driveshaft",
       "category": "driveshaft", "short": "Two-piece reinforced 1000HP+ driveshaft for the N55 M135i.",
-      "description_md": "For N55 M135i RWD builds that have outgrown the factory shaft — from big-turbo street cars to drag setups.\n\n- Rated for **1000HP+**\n- Two-piece with upgraded center support\n- Reinforced front flex disc option\n- Dynamically balanced",
+      "description_md": "For N55 M135i RWD builds that have outgrown the factory shaft. from big-turbo street cars to drag setups.\n\n- Rated for **1000HP+**\n- Two-piece with upgraded center support\n- Reinforced front flex disc option\n- Dynamically balanced",
       "price_eur": 1390, "pieces": 2, "power_rating_hp": 1000, "oe_numbers": ["26107598387", "7598387"],
       "images": [{ "src": "products/bmw-m135i-f20-1", "alt": "Flex disc and front section of the BMW M135i two-piece driveshaft", "reference": false }, { "src": "products/bmw-m135i-f20-2", "alt": "1000HP+ two-piece driveshaft for BMW M135i RWD", "reference": false }],
       "fitments": ["bmw-m135i-f20"], "lead_time_days": 10, "sort": 4
@@ -97,7 +97,7 @@
     },
     {
       "slug": "audi-s3-8p-driveshaft", "sku": "CDN-AUD-8P", "name": "Audi S3 8P upgraded driveshaft",
-      "category": "driveshaft", "short": "If stock parts aren't enough — 1000HP+ for big-power 8P builds.",
+      "category": "driveshaft", "short": "If stock parts aren't enough. 1000HP+ for big-power 8P builds.",
       "description_md": "Built for big-power builds, drag racing and aggressive street setups on the 8P platform.\n\n- Rated for **1000HP+**\n- Two-piece with upgraded support\n- Dynamically balanced",
       "price_eur": 1350, "pieces": 2, "power_rating_hp": 1000, "oe_numbers": [],
       "images": [{ "src": "products/audi-s3-8p-1", "alt": "1000HP+ UPGRADE label for Audi S3 8P", "reference": false }, { "src": "products/audi-s3-8p-2", "alt": "Pair of upgraded Audi S3 8P driveshafts", "reference": false }],
@@ -114,7 +114,7 @@
     {
       "slug": "vw-golf-7r-audi-s3-8v-driveshaft", "sku": "CDN-MQB-R", "name": "VW Golf 7R / Audi S3 8V upgraded driveshaft",
       "category": "driveshaft", "short": "1000HP+ MQB driveshaft with JXB Performance center support.",
-      "description_md": "Our most-built MQB shaft — from Golf 7R street cars to 2.5 TFSI swaps.\n\n- Rated for **1000HP+**\n- JXB Performance center support\n- OEM replacement\n- Dynamically balanced",
+      "description_md": "Our most-built MQB shaft. from Golf 7R street cars to 2.5 TFSI swaps.\n\n- Rated for **1000HP+**\n- JXB Performance center support\n- OEM replacement\n- Dynamically balanced",
       "price_eur": 1390, "pieces": 2, "power_rating_hp": 1000, "oe_numbers": [],
       "images": [{ "src": "products/vw-golf-7r-1", "alt": "Golf 7R 1000HP+ driveshaft with JXB support hardware", "reference": false }, { "src": "products/vw-golf-7r-2", "alt": "Three 1000HP+ driveshafts for Audi S3 8V / VW Golf 7R", "reference": false }, { "src": "products/vw-golf-7r-3", "alt": "Driveshaft for VW Golf 7R with 2.5 TFSI swap", "reference": false }],
       "fitments": ["vw-golf-7r", "audi-s3-8v"], "lead_time_days": 10, "sort": 11
@@ -122,7 +122,7 @@
     {
       "slug": "vw-arteon-r-driveshaft", "sku": "CDN-VW-3H", "name": "VW Arteon R Shooting Brake 1000HP+ driveshaft",
       "category": "driveshaft", "short": "The longest driveshaft on the MQB platform, upgraded.",
-      "description_md": "The Arteon R uses the longest prop shaft on MQB — exactly where a weak shaft shows up first.\n\n- Rated for **1000HP+**\n- Two-piece reinforced build\n- Dynamically balanced",
+      "description_md": "The Arteon R uses the longest prop shaft on MQB. exactly where a weak shaft shows up first.\n\n- Rated for **1000HP+**\n- Two-piece reinforced build\n- Dynamically balanced",
       "price_eur": 1550, "pieces": 2, "power_rating_hp": 1000, "oe_numbers": ["3G8521101"],
       "images": [{ "src": "products/vw-arteon-r-1", "alt": "Spline detail of the VW Arteon R upgraded driveshaft", "reference": false }],
       "fitments": ["vw-arteon-r"], "lead_time_days": 12, "sort": 12
@@ -146,7 +146,7 @@
     {
       "slug": "mercedes-g-w460-driveshaft", "sku": "CDN-MB-W460", "name": "Mercedes-Benz G-Class W460 upgraded driveshaft",
       "category": "driveshaft", "short": "Lighter, stronger replacement for the classic G.",
-      "description_md": "Engineered to be lighter and stronger than the original shaft — for restored and modified W460 G-Class.\n\n- New tube and joints\n- Dynamically balanced",
+      "description_md": "Engineered to be lighter and stronger than the original shaft. for restored and modified W460 G-Class.\n\n- New tube and joints\n- Dynamically balanced",
       "price_eur": 980, "pieces": 1, "power_rating_hp": null, "oe_numbers": [],
       "images": [{ "src": "products/mercedes-g-w460-1", "alt": "Mercedes G-Class W460 upgraded driveshafts", "reference": false }],
       "fitments": ["mercedes-g-w460"], "lead_time_days": 14, "sort": 15
@@ -154,13 +154,13 @@
     {
       "slug": "bmw-e36-one-piece-driveshaft", "sku": "CDN-BMW-E36-1P", "name": "BMW E36 one-piece custom driveshaft (drag / drift)",
       "category": "driveshaft", "short": "Bulletproof one-piece for 800HP+ drag cars and drift builds.",
-      "description_md": "One-piece custom driveshaft for swapped and high-power E36s. Built to your gearbox and diff — including gearbox adapters.\n\n- **800HP+** drag proven\n- One-piece, no center support to fail\n- Built to measured length",
+      "description_md": "One-piece custom driveshaft for swapped and high-power E36s. Built to your gearbox and diff. including gearbox adapters.\n\n- **800HP+** drag proven\n- One-piece, no center support to fail\n- Built to measured length",
       "price_eur": 890, "pieces": 1, "power_rating_hp": 800, "oe_numbers": [],
       "images": [{ "src": "products/bmw-e36-1", "alt": "One-piece upgraded driveshaft for an 800HP+ BMW E36 drag car", "reference": false }, { "src": "products/bmw-e36-2", "alt": "One-piece custom driveshaft for a BMW E36 drift car", "reference": false }],
       "fitments": ["bmw-3-e36"], "configurable": true, "lead_time_days": 10, "sort": 16
     },
     {
-      "slug": "cardanic-pu-center-support-bmw", "sku": "CDN-PU-BMW", "name": "Cardanic polyurethane center support — BMW",
+      "slug": "cardanic-pu-center-support-bmw", "sku": "CDN-PU-BMW", "name": "Cardanic PU center support for BMW",
       "category": "center_support", "short": "Our orange PU support: the OEM+ alternative to a worn rubber bearing.",
       "description_md": "Stronger and more durable than the factory rubber support. Removes slop, knocking and vibration from tired drivelines without the harshness of a solid mount.\n\n- Cardanic polyurethane insert\n- New bearing\n- OEM+ fitment",
       "price_eur": 149, "pieces": null, "oe_numbers": [],
@@ -168,9 +168,9 @@
       "fitments": ["bmw-335i-e92", "bmw-3-e46", "bmw-5-f10"], "lead_time_days": 3, "featured": true, "sort": 20
     },
     {
-      "slug": "cardanic-pu-center-support-dodge", "sku": "CDN-PU-LX", "name": "Cardanic PU center support — Dodge Challenger / Charger 2015+",
+      "slug": "cardanic-pu-center-support-dodge", "sku": "CDN-PU-LX", "name": "Cardanic PU center support for Dodge Challenger / Charger 2015+",
       "category": "center_support", "short": "Upgraded polyurethane center support for LC/LD driveshaft rebuilds.",
-      "description_md": "For Challenger and Charger 2015+ driveshaft rebuilds — including Hellcat builds.\n\n- Cardanic polyurethane insert\n- New bearing\n- Fits the OE numbers listed",
+      "description_md": "For Challenger and Charger 2015+ driveshaft rebuilds. including Hellcat builds.\n\n- Cardanic polyurethane insert\n- New bearing\n- Fits the OE numbers listed",
       "price_eur": 179, "pieces": null, "oe_numbers": ["52123974AC", "52123974AD", "52123974AE", "52123974AF", "52123974AG", "52123974AH", "52123974AI", "52123974AJ"],
       "images": [{ "src": "products/pu-dodge-1", "alt": "Cardanic PU center support for Dodge Challenger / Charger", "reference": false }],
       "fitments": ["dodge-challenger-2015", "dodge-charger-2015"], "lead_time_days": 3, "sort": 21
@@ -178,7 +178,7 @@
     {
       "slug": "ford-mustang-s550-center-support", "sku": "CDN-PU-S550", "name": "Ford Mustang S550 center support with upgraded yoke",
       "category": "center_support", "short": "Knocking from underneath? Make the S550 shaft serviceable and divisible.",
-      "description_md": "Replacement center support bearing with an upgraded yoke — the shaft becomes fully serviceable and divisible.\n\n- Fixes knocking / ticking from a worn support\n- Upgraded yoke\n- Serviceable design",
+      "description_md": "Replacement center support bearing with an upgraded yoke. the shaft becomes fully serviceable and divisible.\n\n- Fixes knocking / ticking from a worn support\n- Upgraded yoke\n- Serviceable design",
       "price_eur": 229, "pieces": null, "oe_numbers": [],
       "images": [{ "src": "products/mustang-s550-1", "alt": "Ford Mustang S550 replacement center support with upgraded yoke", "reference": false }],
       "fitments": ["ford-mustang-s550"], "lead_time_days": 5, "sort": 22
@@ -186,7 +186,7 @@
     {
       "slug": "jxb-performance-center-support", "sku": "JXB-CS", "name": "JXB Performance center support",
       "category": "center_support", "short": "The must-have support for 1000HP+ builds. Fitted to all our upgraded shafts.",
-      "description_md": "All Cardanic upgraded driveshafts are powered by **JXB Performance** supports. Available separately for your own build.\n\n- Billet construction\n- Designed for 1000HP+\n- Application-specific — tell us your car",
+      "description_md": "All Cardanic upgraded driveshafts are powered by **JXB Performance** supports. Available separately for your own build.\n\n- Billet construction\n- Designed for 1000HP+\n- Application-specific. tell us your car",
       "price_eur": 289, "pieces": null, "oe_numbers": [],
       "images": [{ "src": "products/jxb-1", "alt": "JXB Performance center supports", "reference": false }, { "src": "products/jxb-2", "alt": "JXB Performance support kit", "reference": false }, { "src": "products/jxb-3", "alt": "JXB Performance center supports on display", "reference": false }],
       "fitments": [], "lead_time_days": 5, "featured": true, "sort": 23
@@ -202,7 +202,7 @@
     {
       "slug": "u-joint-cross-kit", "sku": "CDN-CMP-UJ", "name": "U-joint cross kits (1310 / 1350 / 1410)",
       "category": "component", "short": "Heavy-duty cross kits, including double u-joint replacement.",
-      "description_md": "Replacement and upgrade cross kits in 1310, 1350 and 1410 series — staked OEM joints converted to serviceable where possible.\n\n- 1310 / 1350 / 1410\n- Double u-joint service",
+      "description_md": "Replacement and upgrade cross kits in 1310, 1350 and 1410 series. staked OEM joints converted to serviceable where possible.\n\n- 1310 / 1350 / 1410\n- Double u-joint service",
       "price_eur": 65, "price_from": true, "pieces": null, "oe_numbers": [],
       "images": [{ "src": "products/ujoint-1", "alt": "Double u-joint replacement in a propshaft", "reference": false }, { "src": "products/ref-flange-ujoint", "alt": "U-joint and flange render", "reference": true }],
       "fitments": [], "lead_time_days": 3, "sort": 31
@@ -218,7 +218,7 @@
     {
       "slug": "high-angle-cv-joint", "sku": "CDN-CMP-CV", "name": "CV joint",
       "category": "component", "short": "CV joints for OEM-style and custom shafts.",
-      "description_md": "CV joints for driveshafts that need angle and plunge — supplied loose or fitted to your shaft.",
+      "description_md": "CV joints for driveshafts that need angle and plunge. supplied loose or fitted to your shaft.",
       "price_eur": 180, "price_from": true, "pieces": null, "oe_numbers": [],
       "images": [{ "src": "products/ref-cv-shaft", "alt": "Driveshaft with CV joint render", "reference": true }],
       "fitments": [], "lead_time_days": 5, "sort": 33
@@ -234,7 +234,7 @@
     {
       "slug": "custom-one-piece-driveshaft", "sku": "CDN-CUSTOM-1P", "name": "Custom one-piece driveshaft",
       "category": "driveshaft", "short": "Your length, your tube, your joints. Priced live in the configurator.",
-      "description_md": "For swaps, conversions and anything that doesn't exist off the shelf. Enter your measurements, pick tube and joints — our engineers verify every custom order before production.\n\n- Steel, chromoly, aluminium or carbon\n- Ø63.5–101.6 mm\n- Dynamically balanced",
+      "description_md": "For swaps, conversions and anything that doesn't exist off the shelf. Enter your measurements, pick tube and joints. our engineers verify every custom order before production.\n\n- Steel, chromoly, aluminium or carbon\n- Ø63.5-101.6 mm\n- Dynamically balanced",
       "price_eur": 550, "price_from": true, "pieces": 1, "oe_numbers": [],
       "images": [{ "src": "products/custom-one-1", "alt": "Custom one-piece driveshaft upgrade", "reference": false }, { "src": "products/custom-one-2", "alt": "Long custom driveshaft measured on the bench", "reference": false }],
       "fitments": [], "configurable": true, "lead_time_days": 10, "featured": true, "sort": 41
@@ -258,14 +258,14 @@
     {
       "slug": "dynamic-balancing", "sku": "CDN-SRV-BAL", "name": "Dynamic balancing",
       "category": "service", "short": "Balancing after repair, modification or tube replacement.",
-      "description_md": "Dynamic balancing for any driveshaft — after a repair, a tube replacement or a custom build.",
+      "description_md": "Dynamic balancing for any driveshaft. after a repair, a tube replacement or a custom build.",
       "price_eur": 60, "price_from": true, "pieces": null, "oe_numbers": [],
       "images": [{ "src": "products/balancing-1", "alt": "Replacement aluminium tube and driveshaft balancing", "reference": false }],
       "fitments": [], "lead_time_days": 2, "sort": 51
     },
     {
       "slug": "cv-joint-repair", "sku": "CDN-SRV-CV", "name": "CV joint repair & rebalancing",
-      "category": "service", "short": "OEM CV-joint repair — down to Ferrari GTC4Lusso shafts.",
+      "category": "service", "short": "OEM CV-joint repair. down to Ferrari GTC4Lusso shafts.",
       "description_md": "Repair and rebalancing of OEM driveshafts with CV joints, including exotic applications.",
       "price_eur": 240, "price_from": true, "pieces": null, "oe_numbers": [],
       "images": [{ "src": "products/cv-repair-1", "alt": "Ferrari GTC4Lusso driveshaft CV-joint repair", "reference": false }],
@@ -278,7 +278,7 @@
     { "title": "Nissan GT-R R35", "spec": "2000 HP+", "note": "OEM vs upgraded front driveshaft. Powered by JXB Performance.", "image": "builds/gtr-oem-vs" },
     { "title": "BMW E36 drag car", "spec": "800 HP+", "note": "One-piece upgraded driveshaft with gearbox adapter.", "image": "products/bmw-e36-1" },
     { "title": "Ford Fiesta Proto MK8", "spec": "Audi RS3 8V drivetrain", "note": "1000HP+ shaft, ready for mountain rally. @protocars.pl", "image": "builds/fiesta-proto" },
-    { "title": "Audi TT RS 8J", "spec": "1000 HP+", "note": "@tzagallo_racing — JXB support, reinforced rear guibo.", "image": "products/audi-ttrs-8j-1" },
+    { "title": "Audi TT RS 8J", "spec": "1000 HP+", "note": "@tzagallo_racing. JXB support, reinforced rear guibo.", "image": "products/audi-ttrs-8j-1" },
     { "title": "BMW M3 / M4 G8x", "spec": "OEM vs 1000 HP+", "note": "Two-piece upgrade side by side with the factory shaft.", "image": "builds/g8x-oem-vs" },
     { "title": "Audi RS6 C7", "spec": "JXB carrier upgrade", "note": "Powered by JXB Performance.", "image": "builds/audi-rs6-c7" }
   ],

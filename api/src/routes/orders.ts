@@ -6,7 +6,7 @@ import { loadSettings } from '../settings.ts';
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export const shaftTitle = (cfg: ShaftConfig) =>
-  `Custom ${LABELS.construction[cfg.construction].toLowerCase()} driveshaft — ${LABELS.material[cfg.material]} Ø${cfg.odMm} × ${cfg.lengthMm} mm`;
+  `Custom ${LABELS.construction[cfg.construction].toLowerCase()} driveshaft - ${LABELS.material[cfg.material]} Ø${cfg.odMm} × ${cfg.lengthMm} mm`;
 
 type StoredItem = { kind: 'product' | 'custom'; slug?: string; name: string; qty: number; unitPriceEur: number; lineTotalEur: number; config?: ShaftConfig; image?: string };
 
