@@ -19,3 +19,4 @@ tools/ig/sheets/
 tools/ig/urls.txt
 api/deploy/api/index.mjs
 api/deploy/.vercel/
+blender/*.blend

@@ -1,0 +1,254 @@
+@import '@fontsource-variable/archivo/wdth.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
+@import 'tailwindcss';
+
+/* Cardanic design tokens. Dark-only theme: the brand lives on black (logo, workshop, Instagram). */
+@theme {
+  --color-ink: #0b0b0c;
+  --color-ink-2: #111214;
+  --color-ink-3: #191a1d;
+  --color-ink-4: #232428;
+  --color-line: rgb(236 236 232 / 0.09);
+  --color-line-strong: rgb(236 236 232 / 0.18);
+  --color-bone: #ececE8;
+  --color-mute: #a2a29c;
+  --color-dim: #73736e;
+  --color-signal: #ff5b14;
+  --color-signal-hi: #ff7a3d;
+  --color-label: #f2f2ed;
+  --color-ok: #57c27a;
+  --color-warn: #f2b33d;
+  --color-err: #ff5a5a;
+
+  --font-sans: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', monospace;
+
+  --radius-xs: 2px;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer base {
+  html {
+    background: var(--color-ink);
+    color: var(--color-bone);
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-stretch: 100%;
+    min-height: 100dvh;
+  }
+  ::selection {
+    background: var(--color-signal);
+    color: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 2px;
+  }
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+@layer components {
+  /* Expanded uppercase display type, the Cardanic voice. */
+  .display {
+    font-stretch: 125%;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: -0.01em;
+    line-height: 0.95;
+  }
+  .display-md {
+    font-stretch: 118%;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: -0.005em;
+    line-height: 1;
+  }
+  .mono {
+    font-family: var(--font-mono);
+    font-feature-settings: 'zero' 1;
+  }
+  .wrap {
+    width: 100%;
+    max-width: 1400px;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
+  @media (min-width: 768px) {
+    .wrap {
+      padding-inline: 2.5rem;
+    }
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    height: 3rem;
+    padding-inline: 1.4rem;
+    border-radius: var(--radius-xs);
+    font-weight: 650;
+    font-size: 0.875rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    transition:
+      background-color 0.25s var(--ease-out-expo),
+      color 0.25s var(--ease-out-expo),
+      border-color 0.25s var(--ease-out-expo),
+      transform 0.15s var(--ease-out-expo);
+  }
+  .btn:active {
+    transform: translateY(1px);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--color-signal);
+    color: var(--color-ink);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-signal-hi);
+  }
+  .btn-ghost {
+    border: 1px solid var(--color-line-strong);
+    color: var(--color-bone);
+    background: rgb(11 11 12 / 0.35);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    border-color: var(--color-bone);
+  }
+
+  .field {
+    display: grid;
+    gap: 0.45rem;
+  }
+  .field > label,
+  .field-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-mute);
+  }
+  .input {
+    height: 2.875rem;
+    width: 100%;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--color-line-strong);
+    background: var(--color-ink-2);
+    padding-inline: 0.9rem;
+    color: var(--color-bone);
+    font-size: 0.95rem;
+    transition: border-color 0.2s;
+  }
+  .input::placeholder {
+    color: var(--color-dim);
+  }
+  .input:hover {
+    border-color: rgb(236 236 232 / 0.32);
+  }
+  .input:focus {
+    outline: none;
+    border-color: var(--color-signal);
+  }
+  select.input {
+    appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, var(--color-mute) 50%),
+      linear-gradient(135deg, var(--color-mute) 50%, transparent 50%);
+    background-position:
+      calc(100% - 18px) 52%,
+      calc(100% - 13px) 52%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+    padding-right: 2.25rem;
+  }
+  textarea.input {
+    height: auto;
+    min-height: 7rem;
+    padding-block: 0.75rem;
+  }
+  .field-error {
+    font-size: 0.8rem;
+    color: var(--color-err);
+  }
+
+  /* The white workshop sticker every Cardanic shaft carries. */
+  .upgrade-label {
+    background: var(--color-label);
+    color: #121212;
+    border-radius: 3px;
+    box-shadow: 0 1px 0 rgb(0 0 0 / 0.4);
+  }
+
+  .prose-cdn p {
+    color: var(--color-mute);
+    line-height: 1.7;
+    margin-block: 0.9rem;
+    max-width: 62ch;
+  }
+  .prose-cdn strong {
+    color: var(--color-bone);
+    font-weight: 650;
+  }
+  .prose-cdn ul {
+    margin-block: 1rem;
+    display: grid;
+    gap: 0.5rem;
+  }
+  .prose-cdn li {
+    position: relative;
+    padding-left: 1.4rem;
+    color: var(--color-bone);
+  }
+  .prose-cdn li::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.62em;
+    width: 0.7rem;
+    height: 1px;
+    background: var(--color-signal);
+  }
+}
+
+/* Entry reveal driven by CSS scroll timelines; no JS. Falls back to visible. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: reveal-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 38%;
+    }
+  }
+}
+@keyframes reveal-up {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Single fixed grain layer, pointer-events none, never on scrolling containers. */
+.grain::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}

@@ -1,1 +1,34 @@
-{"name":"@cardanic/site","private":true,"type":"module"}
+{
+  "name": "@cardanic/site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@astrojs/preact": "^6.1.6",
+    "@fontsource-variable/archivo": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@nanostores/preact": "^1.1.1",
+    "@neondatabase/serverless": "^1.2.2",
+    "@phosphor-icons/react": "^2.1.10",
+    "@preact/signals": "^2.11.4",
+    "astro": "^7.4.13",
+    "marked": "^18.3.0",
+    "nanostores": "^1.5.5",
+    "preact": "^11.2.0",
+    "@cardanic/shared": "*"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/preact": "^3.2.6",
+    "gsap": "^3.15.1",
+    "jsdom": "^31.0.1",
+    "tailwindcss": "^4.3.5",
+    "vitest": "^3.2.7"
+  }
+}
