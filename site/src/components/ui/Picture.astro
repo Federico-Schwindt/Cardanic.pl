@@ -1,0 +1,29 @@
+---
+import { imageSet } from '../../lib/images.ts';
+
+interface Props {
+  src: string;
+  alt: string;
+  sizes?: string;
+  class?: string;
+  imgClass?: string;
+  priority?: boolean;
+}
+const { src, alt, sizes = '(min-width: 1024px) 33vw, 100vw', class: cls, imgClass, priority = false } = Astro.props;
+const set = imageSet(src);
+---
+
+<picture class={cls}>
+  <source type="image/avif" srcset={set.avif} sizes={sizes} />
+  <source type="image/webp" srcset={set.webp} sizes={sizes} />
+  <img
+    src={set.fallback}
+    alt={alt}
+    width={set.width}
+    height={set.height}
+    loading={priority ? 'eager' : 'lazy'}
+    fetchpriority={priority ? 'high' : 'auto'}
+    decoding={priority ? 'sync' : 'async'}
+    class={imgClass}
+  />
+</picture>

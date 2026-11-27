@@ -1,0 +1,18 @@
+---
+import Base from '../layouts/Base.astro';
+import Configurator from '../components/configurator/Configurator.tsx';
+import { getCatalog } from '../lib/catalog.ts';
+
+const { settings } = await getCatalog();
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<Base title="Custom driveshaft" description="Configure a custom one-piece or two-piece driveshaft: length, tube, joints and power. Live price, technical drawing and critical speed check.">
+  <section class="wrap pt-14 md:pt-20">
+    <h1 class="display text-[clamp(2.4rem,5.6vw,4.6rem)]">Build it to measure</h1>
+    <p class="mt-4 max-w-[56ch] text-lg text-mute">Pick the tube, joints and power target. The drawing, price and critical speed update as you go.</p>
+  </section>
+  <section class="wrap mt-12">
+    <Configurator client:load pricing={settings.pricing} base={base} />
+  </section>
+</Base>

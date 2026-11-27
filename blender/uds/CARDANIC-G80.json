@@ -1,0 +1,21 @@
+{
+ "pn": "CARDANIC-G80",
+ "vehicle": {"make": "BMW", "model": "M3 G80 / M4 G82", "years": "2021+", "position": "Rear", "drive": "xDrive"},
+ "series": "1350",
+ "tube_ods": [76.2, 89.0],
+ "tube_od": 89.0,
+ "tubes": [480, 574],
+ "length_source": "BMW G8x two-piece rear propshaft, proportions from Cardanic 1000HP+ build photos",
+ "ends": [
+  {"type": "flex", "disc_r": 62, "disc_t": 26, "disc_corner": 16, "disc_loose": false},
+  {"type": "flange_lobed"}
+ ],
+ "joints": [
+  {"pre_boot": true, "pre_boot_ribs": 7, "pre_extra": 70, "bracket": "zinc_u", "cone_len": 55}
+ ],
+ "no_catalog_stickers": true,
+ "decal_angle": 160,
+ "style": {"paint": [0.018, 0.018, 0.02], "tube_paint": [0.016, 0.016, 0.018]},
+ "light": 0.016,
+ "world": 0.045
+}

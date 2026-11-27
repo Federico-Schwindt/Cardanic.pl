@@ -1,0 +1,32 @@
+---
+import Base from '../layouts/Base.astro';
+import Picture from '../components/ui/Picture.astro';
+import { url, CONTACT } from '../lib/url.ts';
+---
+
+<Base title="About" description="Cardanic builds custom and reinforced driveshafts in Poland for OEM+ replacements and 1000HP+ builds.">
+  <section class="wrap grid gap-12 pt-14 md:pt-20 lg:grid-cols-[1.1fr_1fr] lg:items-end">
+    <h1 class="display text-[clamp(2.6rem,6vw,5rem)]">High performance driveline</h1>
+    <p class="text-lg leading-relaxed text-mute">Cardanic designs, rebuilds and balances driveshafts in Bieżeń, Poland. From OEM+ replacements that cure a worn center bearing to two-piece shafts for 1400 HP drag cars.</p>
+  </section>
+  <section class="mt-16 grid gap-px bg-line md:grid-cols-3">
+    <div class="aspect-[4/5] bg-ink-3 md:aspect-auto md:h-[520px]"><Picture src="builds/bench" alt="Driveshaft on the Cardanic workbench" sizes="33vw" class="block h-full" imgClass="h-full w-full object-cover" /></div>
+    <div class="aspect-[4/5] bg-ink-3 md:aspect-auto md:h-[520px]"><Picture src="builds/cnc" alt="Machined flanges and yokes" sizes="33vw" class="block h-full" imgClass="h-full w-full object-cover" /></div>
+    <div class="aspect-[4/5] bg-ink-3 md:aspect-auto md:h-[520px]"><Picture src="products/pu-bmw-1" alt="Cardanic orange polyurethane center support" sizes="33vw" class="block h-full" imgClass="h-full w-full object-cover" /></div>
+  </section>
+  <section class="wrap mt-24 grid gap-12 md:grid-cols-3">
+    <div><h2 class="display-md text-xl">Upgraded shafts</h2><p class="mt-3 text-mute">Two-piece and one-piece shafts with JXB Performance carriers, built for 1000HP+ and launch control.</p></div>
+    <div><h2 class="display-md text-xl">Regeneration</h2><p class="mt-3 text-mute">Inspection, new joints and supports, and balancing for OEM shafts, from E46 to F10 and Ferrari CV shafts.</p></div>
+    <div><h2 class="display-md text-xl">Custom work</h2><p class="mt-3 text-mute">Swaps, conversions, drag and drift cars: shafts built to measured length with the right ends.</p></div>
+  </section>
+  <section id="demo" class="wrap mt-24 scroll-mt-28">
+    <div class="rounded-[2px] border border-line p-8 md:p-12">
+      <h2 class="display-md text-2xl">About this demo</h2>
+      <div class="mt-4 grid gap-4 text-mute md:grid-cols-2">
+        <p>This site is a concept store prepared for Cardanic. Product photos come from the Cardanic Instagram; images marked "Reference image" are product renders used where no photo exists.</p>
+        <p>Prices are estimates. Checkout, payments, accounts and order tracking work end to end, but payments are simulated and nothing ships. Please use test details instead of real personal data.</p>
+      </div>
+      <p class="mt-6 text-sm text-mute">Real orders: <a class="text-bone underline underline-offset-4" href={CONTACT.whatsapp}>WhatsApp {CONTACT.phone}</a> or <a class="text-bone underline underline-offset-4" href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>. <a class="underline underline-offset-4" href={url('credits')}>Credits</a></p>
+    </div>
+  </section>
+</Base>

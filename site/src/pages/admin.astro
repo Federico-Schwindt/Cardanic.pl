@@ -1,0 +1,10 @@
+---
+import Base from '../layouts/Base.astro';
+import AdminApp from '../components/admin/AdminApp.tsx';
+---
+
+<Base title="Admin">
+  <section class="wrap pt-10">
+    <AdminApp client:only="preact" />
+  </section>
+</Base>

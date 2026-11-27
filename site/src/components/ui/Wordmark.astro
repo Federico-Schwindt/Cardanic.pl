@@ -1,0 +1,10 @@
+---
+interface Props {
+  class?: string;
+}
+const { class: cls = '' } = Astro.props;
+---
+
+<span class:list={['inline-flex items-baseline gap-2 select-none', cls]}>
+  <span class="text-[1.05rem] font-black tracking-[0.06em] leading-none" style="font-stretch:125%">CARDANIC</span>
+</span>

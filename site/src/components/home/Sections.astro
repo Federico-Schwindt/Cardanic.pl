@@ -1,0 +1,197 @@
+---
+/** Home page body below the hero. Each block uses a different layout family (form band, asymmetric grid,
+ *  drawing feature, horizontal scroller, masonry, split, manifesto band, two-column FAQ, contact band). */
+import type { Product } from '@cardanic/shared';
+import type { Build, Vehicle, Settings } from '../../lib/catalog.ts';
+import VehicleFinder from './VehicleFinder.tsx';
+import ProductCard from '../shop/ProductCard.astro';
+import Picture from '../ui/Picture.astro';
+import UpgradeLabel from '../ui/UpgradeLabel.astro';
+import { ShaftDrawing } from '../configurator/ShaftDrawing.tsx';
+import { url, CONTACT, waLink } from '../../lib/url.ts';
+import Icon from '../ui/Icon.astro';
+
+interface Props {
+  products: Product[];
+  vehicles: Vehicle[];
+  builds: Build[];
+  settings: Settings;
+}
+const { products, vehicles, builds, settings } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const featured = products.filter((p) => p.featured).sort((a, b) => a.sort - b.sort);
+const [lead, ...rest] = featured;
+const steps = [
+  { t: 'Measure', d: 'Send the OE number, or the length and both end types. A photo of the old shaft helps.', img: 'products/custom-one-2' },
+  { t: 'Engineer', d: 'Tube, wall and joints are chosen for your power, RPM and length before anything is cut.', img: 'builds/cnc' },
+  { t: 'Build', d: 'New tube, upgraded joints and supports, welded and finished in satin black.', img: 'builds/bench' },
+  { t: 'Balance', d: 'Every shaft is dynamically balanced as a complete assembly.', img: 'products/balancing-1' },
+  { t: 'Ship', d: 'Packed for transport and shipped across Poland, the EU and worldwide.', img: 'builds/shafts-floor' },
+];
+const faq = [
+  ['Which shaft fits my car?', 'Search by make and model, or by the OE number printed on your current shaft. If you are unsure, send a photo on WhatsApp and we will confirm the part.'],
+  ['What does 1000HP+ mean?', 'It is the power level our upgraded shafts are built for. Customer cars run them from big-turbo street builds to 1400 HP drag setups.'],
+  ['Is every shaft balanced?', 'Yes. Dynamic balancing of the complete assembly is part of every build, repair and custom order.'],
+  ['Can you rebuild my original shaft?', 'Yes. Regeneration covers inspection, new joints and center support where needed, and balancing.'],
+  ['How long does a custom order take?', 'Our engineers check the spec first. Lead time is shown on each product and confirmed with your order.'],
+  ['Do you ship outside the EU?', 'Yes, worldwide. Shipping is calculated at checkout by destination zone.'],
+];
+const demoCfg = {
+  construction: 'two_piece', lengthMm: 1560, material: 'chromoly', odMm: 89, wallMm: 3.0, frontJoint: 'flex_disc',
+  rearJoint: 'ujoint_1350', frontEnd: 'flange', rearEnd: 'flange', centerSupport: 'cardanic_pu', powerHp: 1000, maxRpm: 7500,
+} as const;
+---
+
+<section id="finder" class="relative z-10 border-y border-line bg-ink-2">
+  <div class="wrap py-12 md:py-14">
+    <h2 class="display-md text-[clamp(1.6rem,2.8vw,2.3rem)]">Find the shaft for your car</h2>
+    <div class="mt-8">
+      <VehicleFinder client:visible vehicles={vehicles} base={base} />
+    </div>
+  </div>
+</section>
+
+<section class="wrap py-24 md:py-32">
+  <div class="reveal flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+    <h2 class="display-md max-w-[16ch] text-[clamp(2rem,4.2vw,3.6rem)]">Upgrades that hold 1000HP+</h2>
+    <a href={url('shop')} class="inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.06em] text-mute hover:text-bone">All parts <Icon name="arrow-right" size={16} /></a>
+  </div>
+  <div class="mt-12 grid gap-x-6 gap-y-12 md:grid-cols-4 md:grid-rows-2">
+    {lead && <div class="reveal md:col-span-2 md:row-span-2"><ProductCard product={lead} size="lg" sizes="(min-width: 1024px) 50vw, 100vw" /></div>}
+    {rest.slice(0, 4).map((p) => <div class="reveal"><ProductCard product={p} /></div>)}
+  </div>
+</section>
+
+<section class="relative overflow-hidden border-y border-line bg-ink-2">
+  <div class="wrap grid gap-12 py-24 md:py-32 lg:grid-cols-[0.9fr_1.4fr] lg:items-center">
+    <div class="reveal">
+      <h2 class="display-md text-[clamp(2rem,4vw,3.4rem)]">Not in the catalog? Build it to measure.</h2>
+      <p class="mt-6 max-w-[46ch] text-lg leading-relaxed text-mute">
+        Enter length, tube and joints. You get a live price, a technical drawing and a critical speed check before you order.
+      </p>
+      <a href={url('custom')} class="btn btn-primary mt-9">Build custom</a>
+    </div>
+    <div class="reveal rounded-[2px] border border-line bg-ink p-4 md:p-6">
+      <ShaftDrawing cfg={demoCfg} class="w-full" />
+      <div class="mono mt-4 grid grid-cols-2 gap-4 border-t border-line pt-4 text-[0.72rem] text-mute md:grid-cols-4">
+        <div><span class="block text-dim">Tube</span>Chromoly Ø89 × 3.0</div>
+        <div><span class="block text-dim">Construction</span>Two-piece, PU support</div>
+        <div><span class="block text-dim">Rated</span>1000HP+</div>
+        <div><span class="block text-dim">Balancing</span>Included</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="py-24 md:py-32">
+  <div class="wrap">
+    <h2 class="reveal display-md max-w-[18ch] text-[clamp(2rem,4vw,3.4rem)]">From your measurements to your driveway</h2>
+  </div>
+  <ol class="mt-12 flex snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-4 md:px-10 [scrollbar-width:thin]">
+    {
+      steps.map((s, i) => (
+        <li class="w-[78vw] max-w-[360px] shrink-0 snap-start">
+          <div class="aspect-[3/4] overflow-hidden rounded-[2px] bg-ink-3">
+            <Picture src={s.img} alt={s.t} sizes="360px" imgClass="h-full w-full object-cover" class="block h-full" />
+          </div>
+          <p class="mt-5 flex items-baseline gap-3">
+            <span class="mono text-xs text-signal">{String(i + 1).padStart(2, '0')}</span>
+            <span class="display-md text-xl">{s.t}</span>
+          </p>
+          <p class="mt-2 text-sm leading-relaxed text-mute">{s.d}</p>
+        </li>
+      ))
+    }
+  </ol>
+</section>
+
+<section class="wrap pb-24 md:pb-32">
+  <div class="reveal flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+    <h2 class="display-md text-[clamp(2rem,4vw,3.4rem)]">Customer builds</h2>
+    <a href={url('builds')} class="inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.06em] text-mute hover:text-bone">See all builds <Icon name="arrow-right" size={16} /></a>
+  </div>
+  <div class="mt-12 columns-1 gap-6 sm:columns-2 lg:columns-3 [&>*]:mb-6">
+    {
+      builds.slice(0, 6).map((b) => (
+        <figure class="reveal break-inside-avoid">
+          <div class="overflow-hidden rounded-[2px] bg-ink-3">
+            <Picture src={b.image} alt={`${b.title}, ${b.spec}`} sizes="(min-width: 1024px) 33vw, 100vw" imgClass="w-full" />
+          </div>
+          <figcaption class="mt-3 flex items-baseline justify-between gap-4">
+            <span class="font-semibold">{b.title}</span>
+            <span class="mono shrink-0 text-xs text-signal">{b.spec}</span>
+          </figcaption>
+          <p class="mt-1 text-sm text-mute">{b.note}</p>
+        </figure>
+      ))
+    }
+  </div>
+</section>
+
+<section class="border-y border-line">
+  <div class="grid lg:grid-cols-2">
+    <div class="relative min-h-[420px] overflow-hidden bg-ink-3">
+      <Picture src="products/pu-bmw-2" alt="Cardanic orange polyurethane center support bearings" sizes="(min-width: 1024px) 50vw, 100vw" class="absolute inset-0" imgClass="h-full w-full object-cover" />
+    </div>
+    <div class="wrap flex flex-col justify-center py-20 lg:max-w-[640px] lg:px-16">
+      <h2 class="reveal display-md text-[clamp(2rem,3.6vw,3rem)]">Our orange support. Their billet carriers.</h2>
+      <p class="reveal mt-6 max-w-[48ch] leading-relaxed text-mute">
+        The Cardanic polyurethane center support replaces a worn rubber bearing without the harshness of a solid mount. For 1000HP+ builds, every
+        upgraded shaft runs a JXB Performance carrier.
+      </p>
+      <div class="reveal mt-9 flex flex-wrap gap-3">
+        <a href={url('p/cardanic-pu-center-support-bmw')} class="btn btn-primary">PU support</a>
+        <a href={url('p/jxb-performance-center-support')} class="btn btn-ghost">JXB carriers</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap py-24 md:py-36">
+  <p class="reveal display text-[clamp(2.6rem,7.5vw,7rem)]">
+    Built in Poland.<br /><span class="text-mute">Shipped worldwide.</span>
+  </p>
+  <div class="reveal mt-14 grid gap-px overflow-hidden rounded-[2px] border border-line bg-line sm:grid-cols-3">
+    {
+      ([['Poland', settings.shipping_zones.PL], ['European Union', settings.shipping_zones.EU], ['Worldwide', settings.shipping_zones.WORLD]] as const).map(([zone, eur]) => (
+        <div class="bg-ink p-6">
+          <p class="text-sm text-mute">{zone}</p>
+          <p class="mono mt-2 text-2xl"><span data-eur={eur}>€{eur}</span></p>
+          <p class="mt-1 text-xs text-dim">flat rate per order</p>
+        </div>
+      ))
+    }
+  </div>
+</section>
+
+<section class="border-t border-line bg-ink-2">
+  <div class="wrap grid gap-12 py-24 md:py-32 lg:grid-cols-[0.8fr_1.2fr]">
+    <h2 class="reveal display-md text-[clamp(2rem,4vw,3.4rem)]">Questions we get every week</h2>
+    <div class="divide-y divide-line border-y border-line">
+      {
+        faq.map(([q, a]) => (
+          <details class="group py-5">
+            <summary class="flex cursor-pointer list-none items-center justify-between gap-6 text-lg font-semibold">
+              {q}
+              <span class="shrink-0 text-mute transition-transform duration-300 group-open:rotate-45"><Icon name="plus" size={20} /></span>
+            </summary>
+            <p class="mt-3 max-w-[60ch] leading-relaxed text-mute">{a}</p>
+          </details>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<section class="wrap pt-24 md:pt-32">
+  <div class="reveal grid items-center gap-10 rounded-[2px] border border-line p-8 md:grid-cols-[1fr_auto] md:p-14">
+    <div>
+      <h2 class="display-md text-[clamp(1.8rem,3.4vw,2.8rem)]">Send us your OE number</h2>
+      <p class="mt-4 max-w-[52ch] text-mute">A photo of the label or the old shaft is enough. We reply with the right part or a quote for a custom build.</p>
+    </div>
+    <div class="flex flex-col items-start gap-3">
+      <a href={waLink('Hi Cardanic, I need a driveshaft for my car. OE number: ')} class="btn btn-primary" rel="noopener"><Icon name="whatsapp" /> Message on WhatsApp</a>
+      <a href={`mailto:${CONTACT.email}`} class="text-sm text-mute underline decoration-line-strong underline-offset-4 hover:text-bone">{CONTACT.email}</a>
+    </div>
+  </div>
+</section>

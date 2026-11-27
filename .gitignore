@@ -20,3 +20,9 @@ tools/ig/urls.txt
 api/deploy/api/index.mjs
 api/deploy/.vercel/
 blender/*.blend
+blender/uds/out/
+blender/uds/cache/
+blender/uds/pipeline/__pycache__/
+site/dist/
+blender/renders/
+tools/review/*.log

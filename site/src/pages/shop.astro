@@ -1,0 +1,148 @@
+---
+import Base from '../layouts/Base.astro';
+import ProductCard from '../components/shop/ProductCard.astro';
+import Icon from '../components/ui/Icon.astro';
+import { getCatalog } from '../lib/catalog.ts';
+import { CATEGORY_LABEL } from '../lib/format.ts';
+
+const { products, vehicles } = await getCatalog();
+const vBySlug = new Map(vehicles.map((v) => [v.slug, v]));
+const makes = [...new Set(vehicles.map((v) => v.make))].sort();
+const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+const cats = Object.entries(CATEGORY_LABEL);
+---
+
+<Base title="Shop" description="Upgraded 1000HP+ driveshafts, Cardanic PU center supports, JXB Performance carriers, components and services.">
+  <section class="wrap pt-14 md:pt-20">
+    <h1 class="display text-[clamp(2.6rem,6vw,5rem)]">Shop</h1>
+    <p class="mt-4 max-w-[52ch] text-mute">Search by OE number, filter by car, or open the configurator for a shaft built to your measurements.</p>
+  </section>
+
+  <section class="sticky top-[64px] z-30 mt-10 border-y border-line bg-ink/90 backdrop-blur-md md:top-[72px]">
+    <form class="wrap grid gap-3 py-4 md:grid-cols-[1.6fr_1fr_1fr_1fr] md:items-end" data-filters onsubmit="return false">
+      <div class="field">
+        <label for="f-q">Search or OE number</label>
+        <div class="relative">
+          <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-dim"><Icon name="search" size={16} /></span>
+          <input id="f-q" name="q" class="input pl-9" placeholder="RS3 8Y, 26108834586, flex disc..." autocomplete="off" />
+        </div>
+      </div>
+      <div class="field">
+        <label for="f-make">Make</label>
+        <select id="f-make" name="make" class="input">
+          <option value="">All makes</option>
+          {makes.map((m) => <option value={m}>{m}</option>)}
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-cat">Category</label>
+        <select id="f-cat" name="category" class="input">
+          <option value="">All parts</option>
+          {cats.map(([k, v]) => <option value={k}>{v}</option>)}
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-hp">Power rating</label>
+        <select id="f-hp" name="hp" class="input">
+          <option value="">Any</option>
+          <option value="800">800HP+</option>
+          <option value="1000">1000HP+</option>
+        </select>
+      </div>
+      <input type="hidden" name="vehicle" />
+    </form>
+  </section>
+
+  <section class="wrap py-12">
+    <div class="flex items-baseline justify-between">
+      <p class="text-sm text-mute"><span data-count>{products.length}</span> parts</p>
+      <button type="button" class="hidden text-sm text-mute underline decoration-line-strong underline-offset-4 hover:text-bone" data-clear>Clear filters</button>
+    </div>
+    <div class="mt-8 grid grid-cols-2 gap-x-4 gap-y-12 md:grid-cols-3 md:gap-x-6 xl:grid-cols-4" data-grid>
+      {
+        products.map((p) => {
+          const vs = p.fitments.map((f) => vBySlug.get(f)).filter(Boolean);
+          const hay = [p.name, p.short, p.sku, ...vs.map((v) => `${v!.make} ${v!.model} ${v!.generation}`)].join(' ').toLowerCase();
+          return (
+            <div
+              data-item
+              data-cat={p.category}
+              data-makes={[...new Set(vs.map((v) => v!.make))].join('|')}
+              data-vehicles={p.fitments.join('|')}
+              data-hp={p.power_rating_hp ?? 0}
+              data-oe={p.oe_numbers.map(norm).join('|')}
+              data-hay={hay}
+            >
+              <ProductCard product={p} sizes="(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw" />
+            </div>
+          );
+        })
+      }
+    </div>
+    <div class="hidden py-24 text-center" data-empty>
+      <p class="display-md text-2xl">No part matches that yet.</p>
+      <p class="mx-auto mt-3 max-w-[44ch] text-mute">Most shafts are built to order. Send us the OE number or build it in the configurator.</p>
+      <div class="mt-8 flex justify-center gap-3">
+        <a class="btn btn-primary" href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/custom`}>Build custom</a>
+        <a class="btn btn-ghost" href="https://wa.me/48669111317" rel="noopener">Ask on WhatsApp</a>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>('[data-filters]')!;
+  const items = [...document.querySelectorAll<HTMLElement>('[data-item]')];
+  const count = document.querySelector('[data-count]')!;
+  const empty = document.querySelector('[data-empty]')!;
+  const clear = document.querySelector<HTMLElement>('[data-clear]')!;
+  const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const params = new URLSearchParams(location.search);
+  for (const k of ['q', 'make', 'category', 'hp', 'vehicle']) {
+    const el = form.elements.namedItem(k) as HTMLInputElement | null;
+    if (el && params.get(k)) el.value = params.get(k)!;
+  }
+
+  function apply() {
+    const f = new FormData(form);
+    const q = String(f.get('q') ?? '').trim();
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const nq = norm(q);
+    const make = String(f.get('make') ?? '');
+    const cat = String(f.get('category') ?? '');
+    const hp = Number(f.get('hp') || 0);
+    const vehicle = String(f.get('vehicle') ?? '');
+    let n = 0;
+    for (const el of items) {
+      const d = el.dataset;
+      const oeHit = nq.length >= 4 && d.oe!.split('|').some((o) => o && o.includes(nq));
+      const textHit = words.every((w) => d.hay!.includes(w));
+      const ok =
+        (!q || oeHit || textHit) &&
+        (!make || d.makes!.split('|').includes(make)) &&
+        (!cat || d.cat === cat) &&
+        (!hp || Number(d.hp) >= hp) &&
+        (!vehicle || d.vehicles!.split('|').includes(vehicle));
+      el.hidden = !ok;
+      if (ok) n++;
+    }
+    count.textContent = String(n);
+    empty.classList.toggle('hidden', n > 0);
+    const active = [...f.entries()].some(([, v]) => String(v));
+    clear.classList.toggle('hidden', !active);
+    const url = new URL(location.href);
+    for (const [k, v] of f.entries()) v ? url.searchParams.set(k, String(v)) : url.searchParams.delete(k);
+    history.replaceState(null, '', url);
+  }
+  form.addEventListener('input', apply);
+  form.addEventListener('change', (e) => {
+    if ((e.target as HTMLElement).id === 'f-make') (form.elements.namedItem('vehicle') as HTMLInputElement).value = '';
+    apply();
+  });
+  clear.addEventListener('click', () => {
+    form.reset();
+    (form.elements.namedItem('vehicle') as HTMLInputElement).value = '';
+    apply();
+  });
+  apply();
+</script>

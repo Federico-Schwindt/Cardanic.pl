@@ -1,0 +1,12 @@
+---
+import Base from '../layouts/Base.astro';
+import { url } from '../lib/url.ts';
+---
+
+<Base title="Not found">
+  <section class="wrap py-32">
+    <p class="mono text-signal">404</p>
+    <h1 class="display mt-4 text-[clamp(2.4rem,5vw,4rem)]">This part is not on the shelf.</h1>
+    <div class="mt-10 flex gap-3"><a class="btn btn-primary" href={url('shop')}>Shop</a><a class="btn btn-ghost" href={url('')}>Home</a></div>
+  </section>
+</Base>

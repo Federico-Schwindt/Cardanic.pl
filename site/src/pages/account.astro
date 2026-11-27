@@ -1,0 +1,17 @@
+---
+import Base from '../layouts/Base.astro';
+import Account from '../components/account/Account.tsx';
+import { getCatalog } from '../lib/catalog.ts';
+
+const { vehicles } = await getCatalog();
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<Base title="Account">
+  <section class="wrap pt-14">
+    <h1 class="display text-[clamp(2.2rem,5vw,4rem)]">Account</h1>
+  </section>
+  <section class="wrap mt-10">
+    <Account client:only="preact" vehicles={vehicles.map(({ slug, make, model, generation }) => ({ slug, make, model, generation }))} base={base} />
+  </section>
+</Base>

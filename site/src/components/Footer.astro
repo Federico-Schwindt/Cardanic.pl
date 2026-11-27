@@ -1,0 +1,71 @@
+---
+import Icon from './ui/Icon.astro';
+import { url, CONTACT } from '../lib/url.ts';
+
+const cols = [
+  {
+    title: 'Shop',
+    links: [
+      ['Driveshafts', 'shop?category=driveshaft'],
+      ['Center supports', 'shop?category=center_support'],
+      ['Components', 'shop?category=component'],
+      ['Services', 'shop?category=service'],
+      ['Custom shaft', 'custom'],
+    ],
+  },
+  {
+    title: 'Company',
+    links: [
+      ['Builds', 'builds'],
+      ['About', 'about'],
+      ['Shipping', 'shipping'],
+      ['Track order', 'track'],
+      ['Account', 'account'],
+    ],
+  },
+  {
+    title: 'Legal',
+    links: [
+      ['Terms', 'terms'],
+      ['Privacy', 'privacy'],
+      ['Credits', 'credits'],
+    ],
+  },
+];
+---
+
+<footer class="mt-32 border-t border-line">
+  <div class="wrap grid gap-14 py-16 md:grid-cols-[1.4fr_repeat(3,1fr)] md:py-20">
+    <div>
+      <p class="display text-[clamp(2.4rem,5vw,4rem)]">Cardanic</p>
+      <p class="mt-3 max-w-[34ch] text-mute">High performance driveline. Custom and reinforced driveshafts, engineered and balanced in Poland.</p>
+      <div class="mt-8 grid gap-3 text-sm">
+        <a href={CONTACT.whatsapp} class="inline-flex items-center gap-3 hover:text-signal" rel="noopener"><Icon name="whatsapp" /> {CONTACT.phone}</a>
+        <a href={`mailto:${CONTACT.email}`} class="inline-flex items-center gap-3 hover:text-signal"><Icon name="envelope" /> {CONTACT.email}</a>
+        <a href={CONTACT.instagram} class="inline-flex items-center gap-3 hover:text-signal" rel="noopener"><Icon name="instagram" /> @cardanic_pl</a>
+      </div>
+    </div>
+    {
+      cols.map((c) => (
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-[0.08em] text-dim">{c.title}</p>
+          <ul class="mt-5 grid gap-3 text-sm text-mute">
+            {c.links.map(([label, href]) => (
+              <li>
+                <a href={url(href!)} class="hover:text-bone">
+                  {label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))
+    }
+  </div>
+  <div class="border-t border-line">
+    <div class="wrap flex flex-col gap-2 py-6 text-xs text-dim md:flex-row md:items-center md:justify-between">
+      <p>© 2026 CARDANIC Dawid Pasternak. {CONTACT.address}.</p>
+      <p>Concept demo. Prices are estimates; orders and payments are simulated.</p>
+    </div>
+  </div>
+</footer>

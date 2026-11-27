@@ -1,0 +1,20 @@
+---
+import Base from '../layouts/Base.astro';
+import Hero from '../components/home/Hero.astro';
+import Sections from '../components/home/Sections.astro';
+import manifest from '../../public/hero/manifest.json';
+import { getCatalog } from '../lib/catalog.ts';
+import { hasImage } from '../lib/images.ts';
+
+const { products, vehicles, builds, settings } = await getCatalog();
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const poster = manifest.desktop.count > 0 && hasImage('hero/poster')
+  ? { set: `${base}/img/hero/poster-900.avif 900w, ${base}/img/hero/poster-1600.avif 1600w` }
+  : { set: `${base}/img/hero/hero-fallback-480.avif 480w, ${base}/img/hero/hero-fallback-960.avif 960w, ${base}/img/hero/hero-fallback-1440.avif 1440w` };
+---
+
+<Base title="CARDANIC" overlayHeader>
+  <link slot="head" rel="preload" as="image" type="image/avif" imagesrcset={poster.set} imagesizes="100vw" fetchpriority="high" />
+  <Hero />
+  <Sections products={products} vehicles={vehicles} builds={builds} settings={settings} />
+</Base>

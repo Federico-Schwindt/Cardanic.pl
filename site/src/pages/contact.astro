@@ -1,0 +1,20 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/ui/Icon.astro';
+import { CONTACT, waLink } from '../lib/url.ts';
+---
+
+<Base title="Contact" description="WhatsApp +48 669 111 317, info@cardanic.pl. Built in Poland, shipped worldwide.">
+  <section class="wrap pt-14 md:pt-20">
+    <h1 class="display text-[clamp(2.6rem,6vw,5rem)]">Contact</h1>
+    <p class="mt-4 max-w-[52ch] text-lg text-mute">Fastest is WhatsApp: send the OE number or a photo of your shaft and we reply with the right part or a quote.</p>
+  </section>
+  <section class="wrap mt-14">
+    <div class="grid gap-px overflow-hidden rounded-[2px] border border-line bg-line md:grid-cols-3">
+      <a href={waLink('Hi Cardanic, ')} class="group bg-ink p-8 hover:bg-ink-2" rel="noopener"><Icon name="whatsapp" size={28} /><p class="mt-6 text-sm text-mute">WhatsApp</p><p class="mono mt-1 text-xl group-hover:text-signal">{CONTACT.phone}</p></a>
+      <a href={`mailto:${CONTACT.email}`} class="group bg-ink p-8 hover:bg-ink-2"><Icon name="envelope" size={28} /><p class="mt-6 text-sm text-mute">Email</p><p class="mono mt-1 text-xl group-hover:text-signal">{CONTACT.email}</p></a>
+      <a href={CONTACT.instagram} class="group bg-ink p-8 hover:bg-ink-2" rel="noopener"><Icon name="instagram" size={28} /><p class="mt-6 text-sm text-mute">Instagram</p><p class="mono mt-1 text-xl group-hover:text-signal">@cardanic_pl</p></a>
+    </div>
+    <p class="mt-10 text-mute">Workshop: {CONTACT.address}</p>
+  </section>
+</Base>

@@ -8,7 +8,10 @@ export default defineConfig({
   output: 'static',
   trailingSlash: 'ignore',
   integrations: [preact({ compat: true })],
-  vite: { plugins: [tailwindcss()] },
+  vite: {
+    plugins: [tailwindcss()],
+    resolve: { alias: { react: 'preact/compat', 'react-dom': 'preact/compat', 'react/jsx-runtime': 'preact/jsx-runtime' } },
+  },
   build: { inlineStylesheets: 'auto', format: 'directory' },
   prefetch: { prefetchAll: false, defaultStrategy: 'hover' },
   devToolbar: { enabled: false },

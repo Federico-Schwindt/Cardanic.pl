@@ -1,0 +1,22 @@
+---
+/** The white workshop sticker on every Cardanic shaft, reused as a UI element. */
+interface Props {
+  title?: string;
+  car?: string;
+  oe?: string[];
+  class?: string;
+  size?: 'sm' | 'md' | 'lg';
+}
+const { title = '1000HP+ UPGRADE', car, oe = [], class: cls = '', size = 'md' } = Astro.props;
+const pad = { sm: 'px-3 py-2', md: 'px-4 py-3', lg: 'px-6 py-5' }[size];
+const big = { sm: 'text-base', md: 'text-xl', lg: 'text-3xl md:text-4xl' }[size];
+---
+
+<div class:list={['upgrade-label inline-block', pad, cls]}>
+  <div class="text-[0.62rem] font-extrabold tracking-[0.12em]" style="font-stretch:125%">CARDANIC</div>
+  <div class="mt-0.5 border-t border-[#121212]/80 pt-1">
+    <div class:list={['font-extrabold leading-none', big]} style="font-stretch:112%">{title}</div>
+    {car && <div class="mt-1 text-[0.72rem] font-semibold text-[#2a2a2a]">{car}</div>}
+    {oe.length > 0 && <div class="mono mt-0.5 text-[0.66rem] text-[#3a3a3a]">({oe.slice(0, 3).join(', ')})</div>}
+  </div>
+</div>

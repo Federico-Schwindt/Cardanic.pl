@@ -1,0 +1,21 @@
+---
+import Base from '../layouts/Base.astro';
+import { getCatalog } from '../lib/catalog.ts';
+const { settings } = await getCatalog();
+const z = settings.shipping_zones;
+---
+
+<Base title="Shipping">
+  <section class="wrap max-w-3xl pt-14 md:pt-20">
+    <h1 class="display text-[clamp(2.4rem,5vw,4rem)]">Shipping</h1>
+    <div class="prose-cdn mt-8">
+      <p>Every order ships from our workshop in Poland, packed for long parts. Flat rates per order (concept demo values):</p>
+      <ul>
+        <li>Poland: <strong><span data-eur={z.PL}>€{z.PL}</span></strong></li>
+        <li>European Union: <strong><span data-eur={z.EU}>€{z.EU}</span></strong></li>
+        <li>Rest of the world: <strong><span data-eur={z.WORLD}>€{z.WORLD}</span></strong></li>
+      </ul>
+      <p>Catalog parts ship when built and balanced; the lead time is shown on each product. Custom shafts are verified by our engineers before production. The tracking number appears on your order page.</p>
+    </div>
+  </section>
+</Base>

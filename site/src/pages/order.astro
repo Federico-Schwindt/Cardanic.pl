@@ -1,0 +1,20 @@
+---
+import Base from '../layouts/Base.astro';
+import Track from '../components/track/Track.tsx';
+import UpgradeLabel from '../components/ui/UpgradeLabel.astro';
+import { url } from '../lib/url.ts';
+---
+
+<Base title="Order confirmed">
+  <section class="wrap grid gap-10 pt-14 md:grid-cols-[1fr_auto] md:items-end">
+    <div>
+      <h1 class="display text-[clamp(2.2rem,5vw,4rem)]">Thank you.</h1>
+      <p class="mt-4 max-w-[52ch] text-lg text-mute">Your order is in. Save the order number: with your email it opens the live status at any time.</p>
+      <a href={url('track')} class="mt-6 inline-block text-sm text-mute underline decoration-line-strong underline-offset-4 hover:text-bone">Track another order</a>
+    </div>
+    <UpgradeLabel title="ORDER CONFIRMED" car="Built and balanced in Poland" size="md" />
+  </section>
+  <section class="wrap mt-12">
+    <Track client:only="preact" confirmation />
+  </section>
+</Base>

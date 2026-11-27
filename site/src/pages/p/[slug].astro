@@ -1,0 +1,207 @@
+---
+import type { Product } from '@cardanic/shared';
+import { marked } from 'marked';
+import Base from '../../layouts/Base.astro';
+import Picture from '../../components/ui/Picture.astro';
+import Price from '../../components/ui/Price.astro';
+import Icon from '../../components/ui/Icon.astro';
+import UpgradeLabel from '../../components/ui/UpgradeLabel.astro';
+import ProductCard from '../../components/shop/ProductCard.astro';
+import AddToCart from '../../components/shop/AddToCart.tsx';
+import { getCatalog, vehicleLabel } from '../../lib/catalog.ts';
+import { CATEGORY_LABEL } from '../../lib/format.ts';
+import { url, waLink } from '../../lib/url.ts';
+import { imageSet } from '../../lib/images.ts';
+
+export async function getStaticPaths() {
+  const { products } = await getCatalog();
+  return products.map((p) => ({ params: { slug: p.slug }, props: { product: p } }));
+}
+
+const { product: p } = Astro.props as { product: Product };
+const { products, vehicles } = await getCatalog();
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const fit = p.fitments.map((s) => vehicles.find((v) => v.slug === s)).filter(Boolean) as typeof vehicles;
+const related = products.filter((x) => x.slug !== p.slug && (x.category === p.category || x.fitments.some((f) => p.fitments.includes(f)))).slice(0, 4);
+const html = await marked.parse(p.description_md);
+const specs = [
+  p.power_rating_hp ? ['Rated for', `${p.power_rating_hp}HP+`] : null,
+  p.pieces ? ['Construction', p.pieces === 2 ? 'Two-piece' : 'One-piece'] : null,
+  p.tube_material ? ['Tube', p.tube_material] : null,
+  ['Balancing', p.category === 'driveshaft' ? 'Dynamic, included' : null],
+  ['Lead time', `${p.lead_time_days} working days`],
+  ['SKU', p.sku],
+].filter((x) => x && x[1]) as [string, string][];
+const first = p.images[0];
+const carName = fit[0] ? `${fit[0].make} ${vehicleLabel(fit[0])}` : undefined;
+const jsonld = {
+  '@context': 'https://schema.org',
+  '@type': 'Product',
+  name: p.name,
+  sku: p.sku,
+  brand: { '@type': 'Brand', name: p.slug.startsWith('jxb') ? 'JXB Performance' : 'Cardanic' },
+  description: p.short,
+  image: first ? new URL(imageSet(first.src).fallback, Astro.site).href : undefined,
+  offers: { '@type': 'Offer', priceCurrency: 'EUR', price: p.price_eur, availability: 'https://schema.org/InStock' },
+};
+---
+
+<Base title={p.name} description={p.short} image={first ? `img/${first.src}-960.webp` : undefined}>
+  <script slot="head" type="application/ld+json" set:html={JSON.stringify(jsonld)} />
+  <nav class="wrap pt-8 text-sm text-mute" aria-label="Breadcrumb">
+    <a href={url('shop')} class="hover:text-bone">Shop</a>
+    <span class="mx-2 text-dim">/</span>
+    <a href={url(`shop?category=${p.category}`)} class="hover:text-bone">{CATEGORY_LABEL[p.category]}</a>
+  </nav>
+
+  <section class="wrap mt-6 grid gap-10 lg:grid-cols-[1.25fr_1fr] lg:gap-16">
+    <div data-gallery>
+      <div class="relative aspect-[4/5] overflow-hidden rounded-[2px] bg-ink-3 md:aspect-[5/6]">
+        {
+          p.images.map((img, i) => (
+            <div data-slide={i} class:list={['absolute inset-0 transition-opacity duration-500', i === 0 ? 'opacity-100' : 'pointer-events-none opacity-0']}>
+              <Picture
+                src={img.src}
+                alt={img.alt}
+                sizes="(min-width: 1024px) 55vw, 100vw"
+                priority={i === 0}
+                class="block h-full"
+                imgClass={`h-full w-full ${img.reference ? 'object-contain bg-[#e9e9e6] p-8' : 'object-cover'}`}
+              />
+              {img.reference && <p class="absolute bottom-3 left-3 bg-ink/80 px-2 py-1 text-[0.7rem] text-mute">Reference image</p>}
+            </div>
+          ))
+        }
+      </div>
+      {
+        p.images.length > 1 && (
+          <div class="mt-3 grid grid-cols-5 gap-3">
+            {p.images.map((img, i) => (
+              <button type="button" data-thumb={i} class:list={['aspect-square overflow-hidden rounded-[2px] border bg-ink-3', i === 0 ? 'border-signal' : 'border-line']} aria-label={`Show image ${i + 1}`}>
+                <img src={`${base}/img/${img.src}-480.webp`} alt="" class="h-full w-full object-cover" loading="lazy" />
+              </button>
+            ))}
+          </div>
+        )
+      }
+    </div>
+
+    <div class="lg:sticky lg:top-28 lg:self-start">
+      <h1 class="display-md text-[clamp(1.8rem,3.2vw,2.8rem)]">{p.name}</h1>
+      <p class="mt-4 text-lg text-mute">{p.short}</p>
+      <p class="mt-7 text-3xl font-semibold"><Price eur={p.price_eur} from={p.price_from} /></p>
+      <p class="mt-1 text-xs text-dim">Incl. VAT. Shipping calculated at checkout.</p>
+      <div class="mt-8">
+        <AddToCart
+          client:visible
+          slug={p.slug}
+          name={p.name}
+          priceEur={p.price_eur}
+          image={first?.src}
+          meta={p.oe_numbers.length ? `OE ${p.oe_numbers[0]}` : undefined}
+          priceFrom={p.price_from}
+          configurable={p.configurable}
+          base={base}
+        />
+      </div>
+      <a href={waLink(`Hi Cardanic, a question about ${p.name}${p.oe_numbers[0] ? ` (OE ${p.oe_numbers[0]})` : ''}: `)} class="mt-4 inline-flex items-center gap-2 text-sm text-mute hover:text-bone" rel="noopener">
+        <Icon name="whatsapp" size={18} /> Ask about fitment on WhatsApp
+      </a>
+
+      <dl class="mt-10 grid grid-cols-2 gap-px overflow-hidden rounded-[2px] border border-line bg-line">
+        {
+          specs.map(([k, v]) => (
+            <div class="bg-ink p-4">
+              <dt class="text-xs text-dim">{k}</dt>
+              <dd class="mono mt-1 text-sm capitalize">{v}</dd>
+            </div>
+          ))
+        }
+      </dl>
+
+      {
+        p.oe_numbers.length > 0 && (
+          <div class="mt-8">
+            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-dim">OE numbers</p>
+            <ul class="mt-3 flex flex-wrap gap-2">
+              {p.oe_numbers.map((oe) => (
+                <li>
+                  <button type="button" data-copy={oe} class="mono rounded-[2px] border border-line px-2.5 py-1.5 text-xs text-mute transition-colors hover:border-signal hover:text-bone" title="Copy">
+                    {oe}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      }
+      {
+        fit.length > 0 && (
+          <div class="mt-8">
+            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-dim">Fits</p>
+            <ul class="mt-3 grid gap-2 text-sm">
+              {fit.map((v) => (
+                <li class="flex justify-between gap-4 border-b border-line pb-2">
+                  <span>{v.make} {vehicleLabel(v)}</span>
+                  <span class="mono text-xs text-mute">{v.years}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      }
+    </div>
+  </section>
+
+  <section class="wrap mt-24 grid gap-12 border-t border-line pt-16 lg:grid-cols-[1.25fr_1fr] lg:gap-16">
+    <div class="prose-cdn" set:html={html} />
+    {
+      p.category === 'driveshaft' && (
+        <div class="self-start">
+          <UpgradeLabel size="lg" title={p.power_rating_hp ? `${p.power_rating_hp}HP+ UPGRADE` : 'OEM+ UPGRADE'} car={carName} oe={p.oe_numbers} />
+          <p class="mt-4 max-w-[36ch] text-sm text-mute">Every shaft leaves the workshop with this label: the car, the OE numbers it replaces and its rating.</p>
+        </div>
+      )
+    }
+  </section>
+
+  {
+    related.length > 0 && (
+      <section class="wrap mt-24">
+        <h2 class="display-md text-2xl">Related parts</h2>
+        <div class="mt-8 grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-4 md:gap-x-6">
+          {related.map((r) => (
+            <ProductCard product={r} />
+          ))}
+        </div>
+      </section>
+    )
+  }
+</Base>
+
+<script>
+  const slides = [...document.querySelectorAll<HTMLElement>('[data-slide]')];
+  const thumbs = [...document.querySelectorAll<HTMLElement>('[data-thumb]')];
+  thumbs.forEach((t) =>
+    t.addEventListener('click', () => {
+      const i = Number(t.dataset.thumb);
+      slides.forEach((s, k) => {
+        s.classList.toggle('opacity-100', k === i);
+        s.classList.toggle('opacity-0', k !== i);
+        s.classList.toggle('pointer-events-none', k !== i);
+      });
+      thumbs.forEach((x, k) => {
+        x.classList.toggle('border-signal', k === i);
+        x.classList.toggle('border-line', k !== i);
+      });
+    }),
+  );
+  document.querySelectorAll<HTMLElement>('[data-copy]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      await navigator.clipboard?.writeText(b.dataset.copy!);
+      const t = b.textContent;
+      b.textContent = 'Copied';
+      setTimeout(() => (b.textContent = t), 1200);
+    }),
+  );
+</script>

@@ -1,0 +1,27 @@
+---
+import Base from '../layouts/Base.astro';
+import Picture from '../components/ui/Picture.astro';
+import { getCatalog } from '../lib/catalog.ts';
+const { builds } = await getCatalog();
+---
+
+<Base title="Customer builds" description="1000HP+ customer cars running Cardanic driveshafts: BMW, Audi, Nissan GT-R and more.">
+  <section class="wrap pt-14 md:pt-20">
+    <h1 class="display text-[clamp(2.6rem,6vw,5rem)]">Customer builds</h1>
+    <p class="mt-4 max-w-[56ch] text-mute">Street cars, drag cars and rally cars running our shafts. Numbers as posted by the owners and their tuners.</p>
+  </section>
+  <section class="wrap mt-14 columns-1 gap-6 sm:columns-2 lg:columns-3 [&>*]:mb-8">
+    {
+      builds.map((b) => (
+        <figure class="break-inside-avoid">
+          <div class="overflow-hidden rounded-[2px] bg-ink-3"><Picture src={b.image} alt={`${b.title}, ${b.spec}`} sizes="(min-width: 1024px) 33vw, 100vw" imgClass="w-full" /></div>
+          <figcaption class="mt-3 flex items-baseline justify-between gap-4"><span class="font-semibold">{b.title}</span><span class="mono text-xs text-signal">{b.spec}</span></figcaption>
+          <p class="mt-1 text-sm text-mute">{b.note}</p>
+        </figure>
+      ))
+    }
+  </section>
+  <section class="wrap mt-16">
+    <a href="https://www.instagram.com/cardanic_pl/" rel="noopener" class="btn btn-ghost">More on Instagram</a>
+  </section>
+</Base>

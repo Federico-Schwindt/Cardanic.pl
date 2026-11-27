@@ -1,0 +1,110 @@
+---
+import Icon from './ui/Icon.astro';
+import Wordmark from './ui/Wordmark.astro';
+import HeaderActions from './cart/HeaderActions.tsx';
+import { url } from '../lib/url.ts';
+
+interface Props {
+  overlay?: boolean;
+}
+const { overlay = false } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const path = Astro.url.pathname.replace(base, '') || '/';
+const nav = [
+  { href: 'shop', label: 'Shop' },
+  { href: 'custom', label: 'Custom shaft' },
+  { href: 'builds', label: 'Builds' },
+  { href: 'about', label: 'About' },
+  { href: 'contact', label: 'Contact' },
+];
+const active = (h: string) => path.startsWith('/' + h);
+---
+
+<div class="relative z-40 border-b border-line bg-ink-3/80">
+  <div class="wrap flex h-8 items-center justify-between gap-4 text-[0.72rem] text-mute">
+    <p class="truncate">
+      Concept store prepared for Cardanic. Orders and payments are simulated.
+    </p>
+    <a href={url('about#demo')} class="shrink-0 underline decoration-line-strong underline-offset-4 hover:text-bone">About this demo</a>
+  </div>
+</div>
+
+<header
+  data-header
+  class:list={[
+    'z-40 w-full transition-[background-color,border-color] duration-300',
+    overlay ? 'absolute top-8 border-b border-transparent' : 'sticky top-0 border-b border-line bg-ink/85 backdrop-blur-md',
+  ]}
+>
+  <div class="wrap flex h-16 items-center justify-between gap-6 md:h-[72px]">
+    <a href={url('')} class="text-bone" aria-label="Cardanic home"><Wordmark /></a>
+
+    <nav class="hidden lg:block" aria-label="Main">
+      <ul class="flex items-center gap-8 text-[0.82rem] font-semibold uppercase tracking-[0.06em]">
+        {
+          nav.map((n) => (
+            <li>
+              <a href={url(n.href)} class:list={['transition-colors hover:text-bone', active(n.href) ? 'text-bone' : 'text-mute']} aria-current={active(n.href) ? 'page' : undefined}>
+                {n.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    <div class="flex items-center gap-1">
+      <HeaderActions client:idle base={base} />
+      <button type="button" class="inline-flex h-10 w-10 items-center justify-center text-bone lg:hidden" data-menu-open aria-label="Open menu" aria-controls="mobile-menu">
+        <Icon name="list" size={24} />
+      </button>
+    </div>
+  </div>
+</header>
+
+<div id="mobile-menu" class="fixed inset-0 z-50 hidden flex-col bg-ink" data-menu>
+  <div class="wrap flex h-16 items-center justify-between border-b border-line">
+    <Wordmark />
+    <button type="button" class="inline-flex h-10 w-10 items-center justify-center" data-menu-close aria-label="Close menu"><Icon name="x" size={24} /></button>
+  </div>
+  <nav class="wrap flex-1 py-8" aria-label="Mobile">
+    <ul class="grid gap-1">
+      {
+        [...nav, { href: 'track', label: 'Track order' }, { href: 'account', label: 'Account' }].map((n) => (
+          <li>
+            <a href={url(n.href)} class="display-md block border-b border-line py-4 text-2xl">
+              {n.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+</div>
+
+<script>
+  const menu = document.querySelector<HTMLElement>('[data-menu]');
+  document.querySelector('[data-menu-open]')?.addEventListener('click', () => {
+    menu?.classList.replace('hidden', 'flex');
+    document.documentElement.style.overflow = 'hidden';
+  });
+  document.querySelector('[data-menu-close]')?.addEventListener('click', () => {
+    menu?.classList.replace('flex', 'hidden');
+    document.documentElement.style.overflow = '';
+  });
+  // Overlay header gains a solid backdrop once the hero has scrolled past.
+  const header = document.querySelector<HTMLElement>('[data-header].absolute');
+  const sentinel = document.querySelector('[data-header-sentinel]');
+  if (header && sentinel) {
+    new IntersectionObserver(([e]) => {
+      const solid = !e!.isIntersecting && e!.boundingClientRect.top < 0;
+      header.classList.toggle('fixed', solid);
+      header.classList.toggle('top-0', solid);
+      header.classList.toggle('absolute', !solid);
+      header.classList.toggle('top-8', !solid);
+      header.classList.toggle('bg-ink/85', solid);
+      header.classList.toggle('backdrop-blur-md', solid);
+      header.classList.toggle('border-line', solid);
+    }).observe(sentinel);
+  }
+</script>

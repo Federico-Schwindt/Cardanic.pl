@@ -1,0 +1,14 @@
+---
+import Base from '../layouts/Base.astro';
+import Track from '../components/track/Track.tsx';
+---
+
+<Base title="Track your order">
+  <section class="wrap pt-14">
+    <h1 class="display text-[clamp(2.2rem,5vw,4rem)]">Track your order</h1>
+    <p class="mt-4 max-w-[52ch] text-mute">Enter the order number from your confirmation and the email you ordered with. No account needed.</p>
+  </section>
+  <section class="wrap mt-12">
+    <Track client:only="preact" />
+  </section>
+</Base>

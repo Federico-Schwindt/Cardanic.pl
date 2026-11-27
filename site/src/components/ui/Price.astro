@@ -1,0 +1,12 @@
+---
+/** Server-rendered EUR price; a tiny layout script re-renders [data-eur] in PLN when the visitor switches currency. */
+interface Props {
+  eur: number;
+  from?: boolean;
+  class?: string;
+}
+const { eur, from = false, class: cls = '' } = Astro.props;
+const text = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR', maximumFractionDigits: Number.isInteger(eur) ? 0 : 2 }).format(eur);
+---
+
+<span class:list={['tabular-nums', cls]}>{from && <span class="text-mute">from </span>}<span data-eur={eur}>{text}</span></span>
