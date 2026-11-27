@@ -1,0 +1,515 @@
+{
+ "products/bmw-m3-g80-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/bmw-m3-g80-2": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/bmw-m240i-g42-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/bmw-m240i-g42-2": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/bmw-m240i-g42-3": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   720
+  ]
+ },
+ "products/bmw-x3m-f97-1": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1215
+  ]
+ },
+ "products/bmw-m135i-f20-1": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1600
+  ]
+ },
+ "products/bmw-m135i-f20-2": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/bmw-m140i-f20-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/audi-rs3-8y-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/audi-rs3-8y-2": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/audi-ttrs-8j-1": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1215
+  ]
+ },
+ "products/audi-ttrs-8j-2": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1600
+  ]
+ },
+ "products/audi-s3-8p-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/audi-s3-8p-2": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/audi-rsq3-f3-1": {
+  "ratio": 1.779,
+  "widths": [
+   480,
+   960,
+   1600
+  ]
+ },
+ "products/vw-golf-7r-1": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1215
+  ]
+ },
+ "products/vw-golf-7r-2": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/vw-golf-7r-3": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/vw-arteon-r-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/nissan-gtr-r35-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/nissan-gtr-r35-2": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1600
+  ]
+ },
+ "products/nissan-r32-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/mercedes-g-w460-1": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1215
+  ]
+ },
+ "products/bmw-e36-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/bmw-e36-2": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1215
+  ]
+ },
+ "products/pu-bmw-1": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   720
+  ]
+ },
+ "products/pu-bmw-2": {
+  "ratio": 1.333,
+  "widths": [
+   480,
+   960,
+   1600
+  ]
+ },
+ "products/pu-bmw-3": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   720
+  ]
+ },
+ "products/pu-dodge-1": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1215
+  ]
+ },
+ "products/mustang-s550-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/jxb-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/jxb-2": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/jxb-3": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   960,
+   1600
+  ]
+ },
+ "products/flanges-1": {
+  "ratio": 1.347,
+  "widths": [
+   480,
+   960,
+   1330
+  ]
+ },
+ "products/flanges-2": {
+  "ratio": 1.263,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "products/ujoint-1": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1284
+  ]
+ },
+ "products/flexdisc-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/regen-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/regen-2": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/balancing-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/cv-repair-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/custom-one-1": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "products/custom-one-2": {
+  "ratio": 1.333,
+  "widths": [
+   480,
+   960,
+   1600
+  ]
+ },
+ "products/custom-two-1": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   720
+  ]
+ },
+ "products/custom-two-2": {
+  "ratio": 1.333,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "builds/m240i-dyno": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1320
+  ]
+ },
+ "builds/bmw-g42-car": {
+  "ratio": 1.333,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "builds/audi-rs6-c7": {
+  "ratio": 1,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "builds/jeep-wrangler": {
+  "ratio": 0.944,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "builds/dodge-durango": {
+  "ratio": 1.25,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "builds/audi-rsq3": {
+  "ratio": 1,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "builds/fiesta-proto": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "builds/transfer-case": {
+  "ratio": 1.333,
+  "widths": [
+   480,
+   960,
+   1600
+  ]
+ },
+ "builds/flange-plate": {
+  "ratio": 1.333,
+  "widths": [
+   480,
+   960,
+   1600
+  ]
+ },
+ "builds/shafts-floor": {
+  "ratio": 1.333,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "builds/bench": {
+  "ratio": 1.333,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "builds/workshop-jxb": {
+  "ratio": 1.333,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "builds/gtr-oem-vs": {
+  "ratio": 1.778,
+  "widths": [
+   480,
+   960,
+   1600
+  ]
+ },
+ "builds/g8x-oem-vs": {
+  "ratio": 1.775,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "builds/cnc": {
+  "ratio": 1.347,
+  "widths": [
+   480,
+   960,
+   1330
+  ]
+ },
+ "products/ref-supra-a90": {
+  "ratio": 1,
+  "widths": [
+   480,
+   960,
+   1200
+  ]
+ },
+ "products/ref-cv-shaft": {
+  "ratio": 1,
+  "widths": [
+   480,
+   960,
+   1200
+  ]
+ },
+ "products/ref-aluminium": {
+  "ratio": 1,
+  "widths": [
+   480,
+   960,
+   1200
+  ]
+ },
+ "products/ref-two-piece": {
+  "ratio": 1,
+  "widths": [
+   480,
+   960,
+   1200
+  ]
+ },
+ "products/ref-one-piece": {
+  "ratio": 1,
+  "widths": [
+   480,
+   960,
+   1200
+  ]
+ },
+ "products/ref-flange-ujoint": {
+  "ratio": 1,
+  "widths": [
+   480,
+   960,
+   1200
+  ]
+ },
+ "hero/hero-fallback": {
+  "ratio": 0.667,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ }
+}

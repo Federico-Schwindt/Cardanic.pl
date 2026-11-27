@@ -14,3 +14,6 @@ blender/renders/
 blender/*.blend1
 coverage/
 .DS_Store
+tools/ig/raw/
+tools/ig/sheets/
+tools/ig/urls.txt
