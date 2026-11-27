@@ -1,1 +1,19 @@
-{"name":"@cardanic/db","private":true,"type":"module"}
+{
+  "name": "@cardanic/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./reset.ts",
+  "exports": { ".": "./reset.ts", "./seed-data.json": "./seed-data.json" },
+  "scripts": {
+    "migrate": "tsx --env-file=../.env migrate.ts",
+    "seed": "tsx --env-file=../.env seed.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cardanic/shared": "*",
+    "@neondatabase/serverless": "^1.0.0",
+    "bcryptjs": "^3.0.2"
+  },
+  "devDependencies": { "tsx": "^4.20.0", "vitest": "^3.2.0" }
+}
