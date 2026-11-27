@@ -1,0 +1,14 @@
+{
+  "name": "cardanic",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "db", "api", "site"],
+  "scripts": {
+    "test": "npm test --workspaces --if-present",
+    "db:migrate": "npm run migrate -w db",
+    "db:seed": "npm run seed -w db",
+    "dev": "npm run dev -w site",
+    "build": "npm run build -w site"
+  },
+  "engines": { "node": ">=22" }
+}
