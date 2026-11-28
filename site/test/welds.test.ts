@@ -77,6 +77,13 @@ describe('heat tint', () => {
     heatTint(style, heatReachMm(style), c);
     expect([c.r, c.g, c.b]).toEqual([1, 1, 1]);
   });
+  it('accepts a palette with a single stop', () => {
+    const one = { ...LOOK.weld.steel, heat: [[8, 0xdcc58e]] as [number, number][] };
+    heatTint(one, 2, c);
+    expect(c.b).toBeLessThan(c.r);
+    heatTint(one, 8, c);
+    expect([c.r, c.g, c.b]).toEqual([1, 1, 1]);
+  });
   it('leaves aluminium, carbon and painted tubes alone', () => {
     expect(heatReachMm(LOOK.weld.aluminium)).toBe(0);
     expect(heatReachMm(null)).toBe(0);
@@ -86,22 +93,21 @@ describe('heat tint', () => {
 });
 
 describe('balance plates', () => {
-  it('are the same for the same build and stay on the full diameter of the tube', () => {
-    const a = balancePlates(0.03, 0.9, 4242);
-    const b = balancePlates(0.03, 0.9, 4242);
-    expect(a).toEqual(b);
-    expect(a.length).toBeGreaterThanOrEqual(2);
+  it('are the same for the same build and are placed from their own end of the tube', () => {
+    const a = balancePlates(4242);
+    expect(balancePlates(4242)).toEqual(a);
+    expect(a.some((p) => p.end === 0) && a.some((p) => p.end === 1)).toBe(true);
     for (const p of a) {
-      expect(p.x - p.len / 2).toBeGreaterThanOrEqual(0.03);
-      expect(p.x + p.len / 2).toBeLessThanOrEqual(0.9);
+      // inward from where the tube reaches its full diameter, and clear of that edge
+      expect(p.end ? p.x : -p.x).toBeLessThan(0);
+      expect(Math.abs(p.x) - p.len / 2).toBeGreaterThanOrEqual(LOOK.balance.insetMm * MM - 1e-9);
+      // the two groups of a short tube do not meet: each stays in its half of the shortest run that carries plates
+      expect(Math.abs(p.x) + p.len / 2).toBeLessThan((LOOK.balance.minRunMm * MM) / 2);
     }
-    expect(balancePlates(0.03, 0.9, 4243)).not.toEqual(a);
-  });
-  it('are left off a tube too short to balance with plates', () => {
-    expect(balancePlates(0.02, 0.02 + (LOOK.balance.minRunMm - 1) * MM, 1)).toEqual([]);
+    expect(balancePlates(4243)).not.toEqual(a);
   });
   it('sit on the tube and every face points the way its normals do', () => {
-    const geo = balanceGeometry(R, balancePlates(0.03, 0.9, 99));
+    const geo = balanceGeometry(R, balancePlates(99));
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     const nor = geo.getAttribute('normal') as THREE.BufferAttribute;
     const idx = geo.getIndex()!;

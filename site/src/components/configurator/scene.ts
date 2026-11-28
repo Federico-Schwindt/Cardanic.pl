@@ -123,6 +123,9 @@ type Measured = {
   stubR?: number;
   /** stations recorded by the exporter for option-driven hardware (mm, positive distances from the weld) */
   extras?: Record<string, number>;
+  /** radial reach and swept radius of the part (m, unscaled), measured once per part and kept */
+  reach?: number;
+  sweep?: number;
 };
 
 const STATION_KEYS = ['barrel_at_mm', 'barrel_r_mm', 'cv_tip_mm', 'can_at_mm', 'boot_r_mm', 'shaft_r_mm', 'clamp_at_mm'];
@@ -595,7 +598,12 @@ function applyFinish(m: Mats, n: NormalizedShaft, small: boolean) {
     t.color.set(0x111214);
     Object.assign(t, { metalness: 0, roughness: 0.4, clearcoat: 0.2, clearcoatRoughness: 0.32 });
   }
-  t.needsUpdate = true;
+  // the shader only changes with the set of maps: a new colour or gloss is just uniforms
+  const maps = `${!!t.map}|${!!t.roughnessMap}|${!!t.normalMap}`;
+  if (t.userData.maps !== maps) {
+    t.userData.maps = maps;
+    t.needsUpdate = true;
+  }
   // yokes and weld beads are painted with the assembled shaft; bare metal tubes keep painted forgings
   const gloss = n.finish === 'gloss_black';
   Object.assign(m.paint, gloss ? { roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 } : { roughness: 0.5, clearcoat: 0.14, clearcoatRoughness: 0.42 });
@@ -1286,21 +1294,53 @@ function wrapPatch(R: number, len: number, arc: number, phase: number, flipU = f
  * 89 mm tube is made for that tube; the tube is never swaged up). necks: weld x in the part frame, the direction into
  * the part, and the radial factor at the weld; blended out over L1. Works on a copy of the geometry.
  */
-function fitNecks(obj: THREE.Object3D, necks: { x: number; dir: 1 | -1; f: number }[], L1 = 0.036) {
+/** Neck-fitted copies of library geometry, by source and fit: a diameter chosen before costs nothing the second time. */
+type NeckCache = Map<string, THREE.BufferGeometry>;
+
+function fitNecks(obj: THREE.Object3D, necks: { x: number; dir: 1 | -1; f: number }[], cache: NeckCache, L1 = 0.036) {
   obj.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
   const rel = new THREE.Matrix4();
   const relInv = new THREE.Matrix4();
   const v = new THREE.Vector3();
+  const box = new THREE.Box3();
+  const sig = necks.map((n) => `${n.x.toFixed(5)},${n.dir},${n.f.toFixed(5)}`).join(';');
   obj.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh || !/^paint/i.test(String(m.userData.glbMaterial ?? ''))) return;
     rel.multiplyMatrices(inv, m.matrixWorld);
+    // most meshes of a part are nowhere near a weld: their box tells, and they are left alone
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    box.copy(m.geometry.boundingBox!).applyMatrix4(rel);
+    if (!necks.some((n) => (n.dir > 0 ? box.max.x > n.x - 0.003 && box.min.x < n.x + L1 : box.min.x < n.x + 0.003 && box.max.x > n.x - L1))) return;
+    const src = m.geometry;
+    const key = `${src.uuid}|${sig}|${rel.elements.map((e) => e.toFixed(6)).join(',')}`;
+    const hit = cache.get(key);
+    if (hit) {
+      m.geometry = hit;
+      return;
+    }
     relInv.copy(rel).invert();
-    const geo = m.geometry.clone();
+    // a copy of the positions only: normals, UVs and the index stay shared with the library part
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(src.index);
+    for (const name of Object.keys(src.attributes)) geo.setAttribute(name, name === 'position' ? src.attributes[name].clone() : src.attributes[name]);
+    for (const g of src.groups) geo.addGroup(g.start, g.count, g.materialIndex);
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    // Where the part's axis is the mesh's own X (every library part), a vertex is tested on its raw X alone: the
+    // thousands of vertices away from the necks cost one multiplication each instead of a full transform.
+    const e = rel.elements;
+    const plain = !(pos as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute && Math.abs(e[4]) < 1e-9 && Math.abs(e[8]) < 1e-9 && Math.abs(e[0]) > 1e-9;
+    const raw = pos.array as ArrayLike<number>;
+    const unit = pos.normalized ? (raw instanceof Int16Array ? 1 / 32767 : raw instanceof Uint16Array ? 1 / 65535 : raw instanceof Int8Array ? 1 / 127 : raw instanceof Uint8Array ? 1 / 255 : 1) : 1;
+    const lo = Math.min(...necks.map((n) => (n.dir > 0 ? n.x - 0.003 : n.x - L1)));
+    const hi = Math.max(...necks.map((n) => (n.dir > 0 ? n.x + L1 : n.x + 0.003)));
     let changed = false;
     for (let i = 0; i < pos.count; i++) {
+      if (plain) {
+        const x = e[0] * raw[i * 3] * unit + e[12];
+        if (x < lo || x > hi) continue;
+      }
       v.fromBufferAttribute(pos, i).applyMatrix4(rel);
       let k = 1;
       for (const n of necks) {
@@ -1320,7 +1360,7 @@ function fitNecks(obj: THREE.Object3D, necks: { x: number; dir: 1 | -1; f: numbe
       geo.computeBoundingBox();
       geo.computeBoundingSphere();
       m.geometry = geo;
-      m.userData.ownGeometry = true;
+      cache.set(key, geo);
     } else geo.dispose();
   });
 }
@@ -1462,13 +1502,21 @@ function tubeEnds(len: number, R: number, rA: number, rB: number) {
 }
 
 const _tint = new THREE.Color();
+/** Rings along the straight run of a tube (it bows as a curve when a span whirls); the same number on every tube. */
+const TUBE_RINGS = 20;
+const TUBE_SEGS = 80;
+type TubeInfo = { key: string; P: number; shape: string; exact: boolean };
+const TUBE_SIN = Array.from({ length: TUBE_SEGS + 1 }, (_, i) => Math.sin((i / TUBE_SEGS) * Math.PI * 2));
+const TUBE_COS = Array.from({ length: TUBE_SEGS + 1 }, (_, i) => Math.cos((i / TUBE_SEGS) * Math.PI * 2));
+const tubeShape = (len: number, R: number, rA: number, rB: number) => `${len.toFixed(6)}:${R.toFixed(6)}:${rA.toFixed(6)}:${rB.toFixed(6)}`;
 
 /**
- * Tube run from weld to weld. Where the tube is bigger than the part at the weld it is reduced like the photographed
- * shafts: a parallel neck at the weld, then a swaged taper with rounded shoulders up to the full diameter.
- * `tint` = weld style of a bare tube: its vertex colours then carry the heat tint beside both welds (white otherwise).
+ * Profile of a tube run: axial stations (m from its start) and their radii. Where the tube is bigger than the part
+ * at the weld it is reduced like the photographed shafts: a parallel neck at the weld, then a swaged taper with
+ * rounded shoulders up to the full diameter. The number of stations does not depend on the length, so a tube can
+ * follow a length change by moving its rings (updateTube) instead of being built again.
  */
-function tubeGeometry(len: number, R: number, rA: number, rB: number, tint: WeldStyle | null) {
+function tubeProfile(len: number, R: number, rA: number, rB: number, tint: WeldStyle | null) {
   const e = tubeEnds(len, R, rA, rB);
   const rad = (x: number) =>
     x <= e.neckA
@@ -1482,22 +1530,24 @@ function tubeGeometry(len: number, R: number, rA: number, rB: number, tint: Weld
             : rB;
   const xs: number[] = [0, len];
   for (let i = 0; i <= 16; i++) xs.push(e.neckA + (e.swA * i) / 16, e.flatTo + (e.swB * i) / 16);
-  // rings along the straight run: a span that whirls near its critical speed bows as a curve, not as a kink
-  const rings = Math.max(1, Math.min(28, Math.round((e.flatTo - e.flatFrom) / 0.05)));
-  for (let i = 1; i < rings; i++) xs.push(e.flatFrom + ((e.flatTo - e.flatFrom) * i) / rings);
+  for (let i = 1; i < TUBE_RINGS; i++) xs.push(e.flatFrom + ((e.flatTo - e.flatFrom) * i) / TUBE_RINGS);
   const reach = heatReachMm(tint);
   if (reach > 0) for (let d = 1; d <= reach + 4; d += d < 8 ? 1 : d < 16 ? 1.5 : 2.5) xs.push(d * MM, len - d * MM);
+  for (let i = 0; i < xs.length; i++) xs[i] = Math.min(len, Math.max(0, xs[i]));
   xs.sort((p, q) => p - q);
+  return { xs, rs: xs.map(rad), reach };
+}
+
+/**
+ * Tube run from weld to weld (see tubeProfile).
+ * `tint` = weld style of a bare tube: its vertex colours then carry the heat tint beside both welds (white otherwise).
+ */
+function tubeGeometry(len: number, R: number, rA: number, rB: number, tint: WeldStyle | null) {
+  const { xs, rs, reach } = tubeProfile(len, R, rA, rB, tint);
   const pts: THREE.Vector2[] = [new THREE.Vector2(0.0004, 0)];
-  let prev = -1;
-  for (const x of xs) {
-    if (x < 0 || x > len || x - prev < 0.00015) continue;
-    pts.push(new THREE.Vector2(rad(x), x));
-    prev = x;
-  }
+  for (let j = 0; j < xs.length; j++) pts.push(new THREE.Vector2(rs[j], xs[j]));
   pts.push(new THREE.Vector2(0.0004, len));
-  const segs = 80;
-  const geo = new THREE.LatheGeometry(pts, segs);
+  const geo = new THREE.LatheGeometry(pts, TUBE_SEGS);
   // metric UVs so carbon weave and brushing keep their scale on any length
   const arc: number[] = [0];
   for (let j = 1; j < pts.length; j++) arc.push(arc[j - 1] + pts[j].distanceTo(pts[j - 1]));
@@ -1509,10 +1559,10 @@ function tubeGeometry(len: number, R: number, rA: number, rB: number, tint: Weld
   for (let k = 0; k < uv.count; k++) {
     const i = Math.floor(k / P);
     const j = k % P;
-    uv.setXY(k, (i / segs) * Math.round(circ), arc[j] / TILE);
+    uv.setXY(k, (i / TUBE_SEGS) * Math.round(circ), arc[j] / TILE);
     if (reach > 0) {
       // the tint band wavers a little round the tube, as the heat never spreads perfectly evenly
-      const a = (i / segs) * Math.PI * 2;
+      const a = (i / TUBE_SEGS) * Math.PI * 2;
       const x = pts[j].y;
       const d = Math.min(x, len - x) / MM - toe + 0.9 * Math.sin(3 * a + 1.7) + 0.5 * Math.sin(7 * a + 0.4);
       heatTint(tint, Math.max(0, d), _tint);
@@ -1524,7 +1574,59 @@ function tubeGeometry(len: number, R: number, rA: number, rB: number, tint: Weld
   uv.needsUpdate = true;
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.rotateZ(-Math.PI / 2);
+  geo.userData.tube = { key: tubeKey(tint), P, shape: tubeShape(len, R, rA, rB), exact: true } satisfies TubeInfo;
   return geo;
+}
+
+/** What a tube keeps while its rings move: the heat tint in its vertex colours (and with it the number of rings). */
+const tubeKey = (tint: WeldStyle | null) => (tint ? `${tint.width}/${tint.pitch}/${tint.heatStrength}` : '-');
+
+/**
+ * Moves the rings of a tube to a new length and new radii without building it again (a layout animation changes
+ * them on every frame). Positions and the UVs that follow them are written in place; normals and colours stay, so
+ * the result is exact along the straight run and approximate on a taper that changes: the caller builds the tube
+ * once more when the animation ends. Returns false when it has to be built now (another tint, another ring count).
+ */
+function updateTube(geo: THREE.BufferGeometry, len: number, R: number, rA: number, rB: number, tint: WeldStyle | null) {
+  const info = geo.userData.tube as TubeInfo | undefined;
+  if (!info || info.key !== tubeKey(tint)) return false;
+  const shape = tubeShape(len, R, rA, rB);
+  if (info.shape === shape) return true;
+  const { xs, rs } = tubeProfile(len, R, rA, rB, tint);
+  if (xs.length + 2 !== info.P) return false;
+  const P = info.P;
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+  const p = pos.array as Float32Array;
+  const u = uv.array as Float32Array;
+  const turns = Math.round((2 * Math.PI * R) / TILE);
+  let arc = 0;
+  let x0 = 0;
+  let r0 = 0.0004;
+  for (let j = 0; j < P; j++) {
+    const x = j === 0 ? 0 : j === P - 1 ? len : xs[j - 1];
+    const r = j === 0 || j === P - 1 ? 0.0004 : rs[j - 1];
+    if (j > 0) arc += Math.hypot(x - x0, r - r0);
+    x0 = x;
+    r0 = r;
+    const v = arc / TILE;
+    for (let i = 0; i <= TUBE_SEGS; i++) {
+      const k = i * P + j;
+      // a lathe about Y turned onto the X axis: (x, -r sin, r cos)
+      p[k * 3] = x;
+      p[k * 3 + 1] = -r * TUBE_SIN[i];
+      p[k * 3 + 2] = r * TUBE_COS[i];
+      u[k * 2] = (i / TUBE_SEGS) * turns;
+      u[k * 2 + 1] = v;
+    }
+  }
+  pos.needsUpdate = true;
+  uv.needsUpdate = true;
+  info.shape = shape;
+  info.exact = false;
+  geo.boundingSphere = null;
+  geo.boundingBox = null;
+  return true;
 }
 
 /* ------------------------------------------------------------------ scene */
@@ -1774,6 +1876,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   });
   cleanup.push(() => renderer.dispose());
   renderer.setPixelRatio(Math.min(dpr, 1.5));
+  // reading the compile log of every new shader stalls the page: only worth it while developing
+  renderer.debug.checkShaderErrors = !!import.meta.env?.DEV;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.25;
@@ -1939,8 +2043,15 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
 
   const tubes: THREE.Mesh[] = [];
   const beads: THREE.Mesh[] = [];
-  /** balance plates, one mesh per tube run */
+  /** balance plates, two meshes per tube run: the plates near its start and near its end move with that end */
   const weights: THREE.Mesh[] = [];
+  /** size of the canvas in CSS pixels, kept by resize(): reading it from the DOM on every frame forces a layout */
+  let cssW = canvas.clientWidth || 1;
+  let cssH = canvas.clientHeight || 1;
+  /** neck-fitted geometry of the parts, kept for the life of the stage (see fitNecks) */
+  const neckCache: NeckCache = new Map();
+  /** widths of the part labels, measured once per text */
+  const hotWidth = new Map<HTMLElement, number>();
   const label = new THREE.Mesh(new THREE.BufferGeometry(), M.label);
   label.castShadow = false;
   shaft.add(label);
@@ -2144,15 +2255,16 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
           const w2 = p.m.weldR2 ?? p.m.weldR;
           if (w2 > R) necks.push({ x: p.m.span, dir: -1, f: R / w2 });
         } else if (p.m.weldR > R) necks.push({ x: 0, dir: -1, f: R / p.m.weldR });
-        optional('neck fit', () => fitNecks(obj, necks));
+        optional('neck fit', () => fitNecks(obj, necks, neckCache));
       }
       if (p.hide)
         obj.traverse((o) => {
           const m = o as THREE.Mesh;
           if (m.isMesh && p.hide!.test(String(m.userData.glbMaterial ?? '').toLowerCase())) m.visible = false;
         });
-      // measured before the part goes into its scaled holder
-      const sweep = sweepOf(obj) * p.scale;
+      // measured once per part, before it goes into its scaled holder (a fitted neck only makes it slimmer)
+      const sweep = (p.m.sweep ??= sweepOf(obj)) * p.scale;
+      const reach = (p.m.reach ??= reachOf(obj)) * p.scale;
       const holder = new THREE.Group();
       holder.add(obj);
       const baseScale = new THREE.Vector3(mirror ? -p.scale : p.scale, p.scale, p.scale);
@@ -2166,7 +2278,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
         pop: prev || opts.reducedMotion ? 1 : 0,
         baseScale,
         mirror,
-        reach: reachOf(obj) * p.scale,
+        reach,
         sweep,
         weldR: Math.min(p.m.weldR * p.scale, cap),
         weldR2: Math.min((p.m.weldR2 ?? p.m.weldR) * p.scale, cap),
@@ -2426,7 +2538,11 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     return list[i];
   }
 
-  function applyLayout() {
+  /**
+   * Places every part for the current layout. While the layout animates it runs on every frame with `exact` false:
+   * tubes follow by moving their rings and nothing is measured; the frame that ends the animation runs it exactly.
+   */
+  function applyLayout(exact = true) {
     if (!cur || !front || !rear) return;
     const x0 = -cur.L / 2;
     const x1 = cur.L / 2;
@@ -2481,15 +2597,16 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       beads.push(b);
       shaft.add(b);
     }
-    while (weights.length > runs.length) {
+    while (weights.length > runs.length * 2) {
       const w = weights.pop()!;
       w.geometry.dispose();
       shaft.remove(w);
     }
-    while (weights.length < runs.length) {
+    while (weights.length < runs.length * 2) {
       const w = new THREE.Mesh(new THREE.BufferGeometry(), M.weight);
       w.castShadow = true;
       w.receiveShadow = true;
+      w.visible = false;
       weights.push(w);
       shaft.add(w);
     }
@@ -2519,21 +2636,33 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       const rb = Math.min(rB, cur!.R * 1.6);
       tubes[i].visible = !none;
       beads[2 * i + 1].visible = !none;
-      const wt = weights[i];
-      wt.geometry.dispose();
-      wt.geometry = new THREE.BufferGeometry();
-      wt.visible = false;
+      weights[2 * i].visible = weights[2 * i + 1].visible = false;
       if (!none) {
-        tubes[i].geometry.dispose();
-        tubes[i].geometry = tubeGeometry(len, cur!.R, ra, rb, bare ? style : null);
-        tubes[i].position.x = a;
+        const tint = bare ? style : null;
+        const tube = tubes[i];
+        // an animation frame moves the rings of the tube in place; the tube is built when its tint changes and,
+        // exactly, by the pass that ends the animation
+        if (!updateTube(tube.geometry, len, cur!.R, ra, rb, tint) || (exact && !(tube.geometry.userData.tube as TubeInfo).exact)) {
+          tube.geometry.dispose();
+          tube.geometry = tubeGeometry(len, cur!.R, ra, rb, tint);
+        }
+        tube.position.x = a;
         const e = tubeEnds(len, cur!.R, ra, rb);
-        const plates = style ? balancePlates(e.flatFrom, e.flatTo, seed + i * 977) : [];
-        if (plates.length) {
-          for (const p of plates) p.angle = clearOfDecals(p.angle);
-          wt.geometry = balanceGeometry(cur!.R, plates);
-          wt.position.x = a;
-          wt.visible = true;
+        if (style && e.flatTo - e.flatFrom >= LOOK.balance.minRunMm * MM) {
+          // the plates of each end are one mesh that moves with that end: they are built once per tube size
+          const key = `${cur!.R.toFixed(5)}:${seed + i * 977}`;
+          for (const end of [0, 1] as const) {
+            const wt = weights[2 * i + end];
+            if (wt.userData.key !== key) {
+              const plates = balancePlates(seed + i * 977).filter((p) => p.end === end);
+              for (const p of plates) p.angle = clearOfDecals(p.angle);
+              wt.geometry.dispose();
+              wt.geometry = balanceGeometry(cur!.R, plates);
+              wt.userData.key = key;
+            }
+            wt.position.x = a + (end ? e.flatTo : e.flatFrom);
+            wt.visible = true;
+          }
         }
       }
       setBead(beads[2 * i], a, ra, false, 2 * i);
@@ -2552,13 +2681,16 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     contact?.setLength(cur.L);
     renderer.shadowMap.needsUpdate = true;
     // the floor sits just under the lowest hardware, so the shaft rests on its shadow instead of hovering; in the
-    // spin test it drops under the circle the yokes and flanges sweep (stepSpin eases between the two)
+    // spin test it drops under the circle the yokes and flanges sweep (stepSpin eases between the two).
+    // Measuring every mesh is left to the exact pass: the lowest point does not move while a length animates.
     const rx = shaft.rotation.x;
-    shaft.rotation.x = 0;
-    floorBox.setFromObject(shaft);
-    shaft.rotation.x = rx;
-    floorBox.expandByObject(stand);
-    if (Number.isFinite(floorBox.min.y)) {
+    if (exact) {
+      shaft.rotation.x = 0;
+      floorBox.setFromObject(shaft);
+      shaft.rotation.x = rx;
+      floorBox.expandByObject(stand);
+    }
+    if (exact && Number.isFinite(floorBox.min.y)) {
       floorRest = Math.min(-0.03, floorBox.min.y - 0.003);
       floorSpin = Math.min(floorRest, -Math.max(cur.R, front.sweep, rear.sweep, ...centers.map((c) => c.sweep)) - 0.004);
       setFloor(rpmGoal > 0 ? Math.min(floorNow, floorSpin) : rpmNow > 0 ? floorNow : floorRest);
@@ -2570,8 +2702,12 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     const len = b - a;
     const R = cur.R * 1.003;
     const lw = Math.min(0.12, len * 0.3);
-    label.geometry.dispose();
-    label.geometry = wrapPatch(R, lw, Math.min(Math.PI * 0.7, (lw * 0.4) / R), 1.2);
+    const labelKey = `${R.toFixed(5)}:${lw.toFixed(4)}`;
+    if (label.userData.key !== labelKey) {
+      label.geometry.dispose();
+      label.geometry = wrapPatch(R, lw, Math.min(Math.PI * 0.7, (lw * 0.4) / R), 1.2);
+      label.userData.key = labelKey;
+    }
     label.position.x = a + len * (centers.length ? 0.42 : 0.36);
     label.visible = len > 0.2 && !!M.label.map;
     // alignment arrows either side of every joint between sections and of the in-tube slip, pointing at each other
@@ -2588,8 +2724,12 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     for (const [x, flip] of marks) {
       if (!room(x)) continue;
       const m = decal(arrows, k++, M.arrow);
-      m.geometry.dispose();
-      m.geometry = wrapPatch(R, aw, (aw * 0.45) / R, 1.25, flip);
+      const arrowKey = `${R.toFixed(5)}:${aw.toFixed(4)}:${flip}`;
+      if (m.userData.key !== arrowKey) {
+        m.geometry.dispose();
+        m.geometry = wrapPatch(R, aw, (aw * 0.45) / R, 1.25, flip);
+        m.userData.key = arrowKey;
+      }
       m.position.x = x;
       m.visible = !!M.arrow.map;
     }
@@ -2643,8 +2783,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
 
   /** Camera direction for a target: the whole shaft on a 12-18 degree diagonal, close-ups as three-quarter views. */
   function targetDir(target: FocusTarget) {
-    const w = canvas.clientWidth || 1;
-    const h = canvas.clientHeight || 1;
+    const w = cssW;
+    const h = cssH;
     const aspect = w / h;
     if (target === 'front') return viewDir(34, 24);
     if (target === 'rear') return viewDir(-36, 22);
@@ -2712,7 +2852,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
 
   /** Canvas box for a target: 92% of the width for the whole shaft, room above for the labels and the stage HUD. */
   function frameBox(target: FocusTarget) {
-    const h = canvas.clientHeight || 1;
+    const h = cssH;
     const px = (n: number) => (2 * n) / h;
     const compact = h < 300;
     const yB = -1 + 2 * bottomInset + px(compact ? 8 : 22);
@@ -2729,8 +2869,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     if (t !== 'all') return solveView(pts, targetDir(t), box);
     // the whole shaft: the steepest diagonal (15 degrees, 12 on compact stages) that still fills ~90% of the width;
     // short stages (the phone preview under its HUD) step down to a flatter diagonal from lower down
-    const h = canvas.clientHeight || 1;
-    const compact = h < 300 || (canvas.clientWidth || 1) / h > 2;
+    const h = cssH;
+    const compact = h < 300 || cssW / h > 2;
     const el = compact ? 11 : 18;
     let best: ReturnType<typeof solveView> | null = null;
     for (const diag of compact ? [12, 10, 8, 6, 4.5, 3] : [15, 13.5, 12]) {
@@ -2786,8 +2926,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   }
 
   function applyViewOffset() {
-    const w = canvas.clientWidth || 1;
-    const h = canvas.clientHeight || 1;
+    const w = cssW;
+    const h = cssH;
     camera.aspect = w / h;
     camera.setViewOffset(w, h, 0, (h * bottomInset) / 2, w, h);
     camera.updateProjectionMatrix();
@@ -2798,6 +2938,9 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     if (!w || !h) return;
+    cssW = w;
+    cssH = h;
+    hotWidth.clear();
     renderer.setSize(w, h, false);
     dropTrail();
     applyViewOffset();
@@ -2832,16 +2975,22 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
         opts.labels.appendChild(el);
         hot.set(id, el);
       }
-      el.querySelector('.cfg-hot-cap')!.textContent = cap;
-      el.querySelector('.cfg-hot-val')!.textContent = val;
+      // written (and measured again) only when it changed: this runs on every option change
+      const text = `${cap}|${val}`;
+      if (el.dataset.text !== text) {
+        el.dataset.text = text;
+        el.querySelector('.cfg-hot-cap')!.textContent = cap;
+        el.querySelector('.cfg-hot-val')!.textContent = val;
+        hotWidth.delete(el);
+      }
     }
   }
 
   const v3 = new THREE.Vector3();
   function placeHotspots() {
     if (!opts.labels || !cur || !front || !rear) return;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
+    const w = cssW;
+    const h = cssH;
     const put = (el: HTMLElement | undefined, x: number, y: number) => {
       if (!el) return;
       // `stand` shares the shaft's place but never turns: the labels stay put in the spin test
@@ -2853,10 +3002,15 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       if (el.dataset.k === String(key)) return;
       el.dataset.k = String(key);
       el.style.opacity = visible ? '1' : '0';
-      const ow = el.offsetWidth;
+      // the label's width is read once per text, never per frame (a read while the form is updating forces a layout)
+      let ow = hotWidth.get(el) ?? 0;
       if (!ow && visible) {
-        el.dataset.k = '';
-        setTimeout(requestRender, 300);
+        ow = el.offsetWidth;
+        if (ow) hotWidth.set(el, ow);
+        else {
+          el.dataset.k = '';
+          setTimeout(requestRender, 300);
+        }
       }
       const flip = sx + ow > w - 6 && sx - ow > 6;
       el.style.flexDirection = flip ? 'row-reverse' : '';
@@ -2877,6 +3031,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   let last = 0;
   let running = false;
   let scheduled = false;
+  let wasMoving = false;
   let compiled = false;
   let compiling = false;
   let firstResolve: () => void = () => {};
@@ -2912,8 +3067,10 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     last = now;
     const k = opts.reducedMotion ? 1 : 1 - Math.exp(-dt / 0.07);
     const moving = stepLayout(k);
-    if (moving) applyLayout();
-    let changed = moving;
+    if (moving) applyLayout(false);
+    else if (wasMoving) applyLayout(true);
+    let changed = moving || wasMoving;
+    wasMoving = moving;
     let popping = popSlot(front, dt);
     if (popSlot(rear, dt)) popping = true;
     for (let i = 0; i < centers.length; i++) if (popSlot(centers[i], dt)) popping = true;
@@ -3174,7 +3331,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       }
       rebuildParts(n);
       setGoal(n);
-      applyLayout();
+      // a change that sets the layout moving is placed exactly by the frame that ends the animation
+      applyLayout(firstCfg || settled);
       hotspotText(n);
       // re-frame when the assembly's outline changes (length, layout, hardware), not on price-only edits
       const sig = [n.lengthMm, n.construction, n.odMm, front?.sig, rear?.sig, centers.map((c) => c.sig + (c.carrier?.sig ?? '')).join(), slip?.sig, n.sectionsMm.join()].join('|');
@@ -3245,6 +3403,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       for (const v of Object.values(M)) if (v && typeof (v as THREE.Material | THREE.Texture).dispose === 'function') (v as THREE.Material).dispose();
       M.label.map?.dispose();
       M.ripples.forEach((t) => t.dispose());
+      neckCache.forEach((g) => g.dispose());
       twins.forEach((t) => t.dispose());
       dropTrail();
       trailMat.dispose();
@@ -3265,6 +3424,19 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       renderer.dispose();
     },
   };
+  // the ripple relief of each weld style takes a moment to draw: the ones not in use yet are prepared while the page
+  // is idle, so the first change of tube material does not stall on it
+  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 400));
+  void firstFramePromise.then(() => {
+    const styles = Object.values(LOOK.weld) as WeldStyle[];
+    const next = () => {
+      const s = styles.shift();
+      if (!s || disposed) return;
+      optional('weld relief', () => rippleFor(M, s, lowPower));
+      idle(next, { timeout: 4000 });
+    };
+    idle(next, { timeout: 4000 });
+  });
   if (import.meta.env?.DEV) {
     // QA hook for screenshots in dev: window.__cfgScene.view([x, y, z], [tx, ty, tz]), .focus('front'), .bench()
     (window as Window & { __cfgScene?: unknown }).__cfgScene = {
@@ -3303,6 +3475,24 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
         });
         return { glb, layout: cur && { ...cloneLayout(cur), ranges: partRanges(cur), labelX: label.position.x, decalPhase: DECAL_PHASE } };
       },
+      /** Probes for performance work: pixel ratio of the canvas, shadow map and contact shadow on or off. */
+      tune(o: { pixelRatio?: number; shadows?: boolean; contact?: boolean }) {
+        if (o.pixelRatio) {
+          renderer.setPixelRatio(o.pixelRatio);
+          resize();
+        }
+        if (o.shadows !== undefined) {
+          renderer.shadowMap.enabled = o.shadows;
+          key.castShadow = o.shadows;
+          scene.traverse((m) => {
+            const mat = (m as THREE.Mesh).material as THREE.Material | undefined;
+            if (mat && !Array.isArray(mat)) mat.needsUpdate = true;
+          });
+        }
+        if (o.contact === false && contact) contact.dispose(), (contact = null);
+        requestRender();
+        return { pixelRatio: renderer.getPixelRatio(), size: [canvas.width, canvas.height] };
+      },
       /** Spin test at a shaft speed in rpm (0 stops), and its state for self-tests. */
       spin: (rpm: number) => api.setRpm(rpm),
       spinState: () => ({ rpmGoal, rpmNow, theta, omega, trail, floorNow, floorRest, floorSpin, spanX, spanCritical, bow: rotorFrame.bow.value.map((v) => v.z) }),
@@ -3334,10 +3524,14 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
         });
         return { mat: !!(M[name] as THREE.MeshPhysicalMaterial).normalMap, out };
       },
-      /** Orbits the camera once around the shaft, one step per frame; frame deltas and render cost (with gl.finish). */
+      /**
+       * Orbits the camera once around the shaft, one step per frame; frame deltas and the real cost of a frame.
+       * Reading one pixel back waits for the graphics card to finish the frame (gl.finish alone does not on ANGLE).
+       */
       bench(frames = 120) {
         return new Promise((resolve) => {
           const gl = renderer.getContext();
+          const px = new Uint8Array(4);
           const deltas: number[] = [];
           const cost: number[] = [];
           let lastT = 0;
@@ -3357,7 +3551,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
             camera.lookAt(tgt);
             const c0 = performance.now();
             renderFrame();
-            gl.finish();
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
             cost.push(performance.now() - c0);
             if (++i < frames) requestAnimationFrame(step);
             else resolve({ frameDelta: stats(deltas), renderCost: stats(cost), size: [canvas.width, canvas.height], dpr: renderer.getPixelRatio() });

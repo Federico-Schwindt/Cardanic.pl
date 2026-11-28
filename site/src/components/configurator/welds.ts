@@ -212,27 +212,44 @@ export function collarGeometry(r: number, segs = 96): THREE.BufferGeometry {
 
 /* ------------------------------------------------------------------ heat tint */
 
-const _a = new THREE.Color();
-const _b = new THREE.Color();
+const _c = new THREE.Color();
+/** Heat stops of a style as linear RGB, converted once: this runs for every vertex of a tube. */
+const linearStops = new WeakMap<WeldStyle, Float32Array>();
+function stopsOf(style: WeldStyle) {
+  let s = linearStops.get(style);
+  if (!s) {
+    s = new Float32Array(style.heat.length * 4);
+    style.heat.forEach(([d, hex], i) => {
+      _c.setHex(hex);
+      s!.set([d, _c.r, _c.g, _c.b], i * 4);
+    });
+    linearStops.set(style, s);
+  }
+  return s;
+}
 
 /**
  * Temper colour of a bare tube at `mm` from the toe of the bead, as a multiplier of the tube colour (white = none).
  * Thin oxide films tint the reflection of the steel: straw, bronze, purple, blue toward the weld.
  */
 export function heatTint(style: WeldStyle | null, mm: number, out: THREE.Color): THREE.Color {
-  const stops = style?.heat;
-  if (!style || !stops?.length || style.heatStrength <= 0) return out.setRGB(1, 1, 1);
-  const end = stops[stops.length - 1][0];
+  if (!style || !style.heat.length || style.heatStrength <= 0) return out.setRGB(1, 1, 1);
+  const s = stopsOf(style);
+  const n = style.heat.length;
+  const end = s[(n - 1) * 4];
   if (mm >= end) return out.setRGB(1, 1, 1);
   let i = 0;
-  while (i < stops.length - 2 && mm > stops[i + 1][0]) i++;
-  const [d0, c0] = stops[i];
-  const [d1, c1] = stops[i + 1] ?? [end, 0xffffff];
-  const t = smoothstep(0, 1, Math.max(0, Math.min(1, (mm - d0) / Math.max(1e-6, d1 - d0))));
-  out.copy(_a.setHex(c0)).lerp(_b.setHex(c1), t);
+  while (i < n - 2 && mm > s[(i + 1) * 4]) i++;
+  const p = i * 4;
+  const q = n > 1 ? p + 4 : p;
+  const t = n > 1 ? smoothstep(0, 1, Math.max(0, Math.min(1, (mm - s[p]) / Math.max(1e-6, s[q] - s[p])))) : 0;
   // fade the whole band out toward its outer edge and by the style's strength
   const k = style.heatStrength * (1 - smoothstep(end * 0.72, end, mm));
-  return out.lerp(_b.setRGB(1, 1, 1), 1 - k);
+  return out.setRGB(
+    1 + (s[p + 1] + (s[q + 1] - s[p + 1]) * t - 1) * k,
+    1 + (s[p + 2] + (s[q + 2] - s[p + 2]) * t - 1) * k,
+    1 + (s[p + 3] + (s[q + 3] - s[p + 3]) * t - 1) * k,
+  );
 }
 
 /** How far the heat tint reaches from the weld (mm from the bead centre), 0 = none. */
@@ -241,8 +258,11 @@ export const heatReachMm = (style: WeldStyle | null) => (style?.heat.length && s
 /* ------------------------------------------------------------------ balance weights */
 
 export type BalancePlate = {
-  /** centre along the tube (m, in the tube mesh frame) and round it (rad) */
+  /** which end of the tube run the plate sits near: 0 = its start, 1 = its end */
+  end: 0 | 1;
+  /** centre along the tube, from where the tube reaches its full diameter at that end (m, signed: inward) */
   x: number;
+  /** place round the tube (rad) */
   angle: number;
   /** size along and round the tube (m) */
   len: number;
@@ -251,13 +271,13 @@ export type BalancePlate = {
 
 /**
  * Balance plates for a tube run: one or two near each end, on the heavy side the balancing machine found (a stable
- * pseudo-random angle per build, so the same configuration always shows the same shaft).
- * flatFrom / flatTo = where the tube has its full diameter (m from the start of the run).
+ * pseudo-random angle per build, so the same configuration always shows the same shaft). Each plate is placed from
+ * its own end of the tube, so the plates of an end move with it when the length changes. Runs shorter than
+ * LOOK.balance.minRunMm carry none (the caller checks).
  */
-export function balancePlates(flatFrom: number, flatTo: number, seed: number): BalancePlate[] {
+export function balancePlates(seed: number): BalancePlate[] {
   const B = LOOK.balance;
   const out: BalancePlate[] = [];
-  if (flatTo - flatFrom < B.minRunMm * MM) return out;
   const r = rng(seed);
   const pick = () => B.plates[Math.floor(r() * B.plates.length) % B.plates.length];
   const inset = B.insetMm * MM;
@@ -268,7 +288,7 @@ export function balancePlates(flatFrom: number, flatTo: number, seed: number): B
       const [l, w] = pick();
       const len = l * MM;
       const at = inset + len / 2 + i * 0.006;
-      out.push({ x: end ? flatTo - at : flatFrom + at, angle: base + i * (0.55 + 0.5 * r()), len, width: w * MM });
+      out.push({ end, x: end ? -at : at, angle: base + i * (0.55 + 0.5 * r()), len, width: w * MM });
     }
   }
   return out;

@@ -1,3 +1,4 @@
+import { formatInt } from '../../lib/format.ts';
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { LABELS, fittingLabel, type NormalizedShaft, type PriceResult, type ShaftConfig, type ShaftIssue } from '@cardanic/shared';
@@ -8,7 +9,7 @@ import { fieldStatus, issueFields, type HardwareSection } from './steps.tsx';
 import { api, ApiError } from '../../lib/api.ts';
 
 type Row = [string, ComponentChildren];
-const fmt = (v: number) => Math.round(v).toLocaleString('en');
+const fmt = formatInt;
 
 function SpecGroup({ title, rows, onEdit, status }: { title: string; rows: Row[]; onEdit: () => void; status?: 'error' | 'warn' }) {
   return (

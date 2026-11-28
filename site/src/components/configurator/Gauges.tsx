@@ -1,6 +1,7 @@
+import { formatInt } from '../../lib/format.ts';
 /** Critical speed arc gauge and power/torque rating meters for the summary bar. */
 
-const fmt = (n: number) => Math.round(n).toLocaleString('en');
+const fmt = formatInt;
 
 /** Arc from 0 to 2x shaft rpm. The safe zone starts at 1.15x; the needle shows the estimated critical speed. */
 export function CriticalGauge({ nc, shaftRpm, size = 76 }: { nc: number; shaftRpm: number; size?: number }) {

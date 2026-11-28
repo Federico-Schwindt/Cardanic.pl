@@ -1,3 +1,4 @@
+import { formatInt } from '../../lib/format.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import {
@@ -56,7 +57,7 @@ export type StepProps = {
   fix: FixContext;
 };
 
-const fmt = (v: number) => Math.round(v).toLocaleString('en');
+const fmt = formatInt;
 const Swatch = ({ bg }: { bg: string }) => <span class="block h-10 w-16 rounded-[2px] border border-bone/10 shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]" style={{ background: bg }} />;
 const Badge = ({ children }: { children: ComponentChildren }) => <span class="rounded-[2px] bg-signal px-1.5 py-0.5 text-[0.72rem] font-semibold leading-tight text-ink">{children}</span>;
 

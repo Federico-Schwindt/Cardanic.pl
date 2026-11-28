@@ -4,17 +4,20 @@ const fmt = new Map<string, Intl.NumberFormat>();
 
 export function formatMoney(eur: number, currency: Currency = 'EUR', rate = 4.27): string {
   const value = currency === 'PLN' ? eur * rate : eur;
-  const key = currency;
-  if (!fmt.has(key)) {
-    fmt.set(key, new Intl.NumberFormat(currency === 'PLN' ? 'pl-PL' : 'en-IE', { style: 'currency', currency, maximumFractionDigits: value % 1 ? 2 : 0 }));
+  const whole = Number.isInteger(Math.round(value * 100) / 100);
+  // building a formatter is slow and prices are formatted on every keystroke: two per currency are kept
+  const key = `${currency}:${whole}`;
+  let f = fmt.get(key);
+  if (!f) {
+    f = new Intl.NumberFormat(currency === 'PLN' ? 'pl-PL' : 'en-IE', { style: 'currency', currency, minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 });
+    fmt.set(key, f);
   }
-  return new Intl.NumberFormat(currency === 'PLN' ? 'pl-PL' : 'en-IE', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: Number.isInteger(Math.round(value * 100) / 100) ? 0 : 2,
-    maximumFractionDigits: 2,
-  }).format(value);
+  return f.format(value);
 }
+
+const integers = new Intl.NumberFormat('en');
+/** Whole number with thousands separators (1,350): the shared formatter of the configurator's readouts. */
+export const formatInt = (n: number) => integers.format(Math.round(n));
 
 export const formatDate = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
