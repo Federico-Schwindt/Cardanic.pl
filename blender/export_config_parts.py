@@ -1,6 +1,6 @@
 """Configurator part meshes for /custom (site/public/models/parts/*.glb), built from the UDS parametric pipeline.
 
-    python blender/export_config_parts.py [--only name,name] [--no-pack] [--no-preview]
+    python blender/export_config_parts.py [--only name,name] [--no-pack] [--no-preview] [--no-lite | --lite-only]
 
 Stage 1 (system Python with numpy + scikit-image): every part is laid out with blender/uds/pipeline/build.py in its
 own frame (tube weld point at the origin, end parts run toward -X, the centre bearing runs toward +X, millimetres),
@@ -10,6 +10,7 @@ Stage 2 (Blender 5.3, this same file run with -P): shaftgen.py builds the meshes
 joined into one node per part with named glTF materials and exported as GLB in metres (+X axis, Y up). The root node
 carries extras: weld_r_mm (tube radius at the weld), and for the centre bearing length_mm / weld_r2_mm.
 Stage 3: npx gltfpack -cc (meshopt, keeps names, materials and extras). Previews land in blender/renders/config_parts/.
+A second pass writes the phone set <name>_lite.glb (about half the triangles), loaded by the viewer on low-power devices.
 
 All joints are authored as a Spicer 1350 series; the viewer scales them per series.
 """
@@ -65,13 +66,102 @@ if not IN_BLENDER:
         qx = np.maximum(np.abs(X) - (tw / 2 - cr), 0)
         qy = np.maximum(np.abs(ay - (y_in + y_out) / 2) - ((y_out - y_in) / 2 - cr), 0)
         tab = smax(length2(qx, qy) - cr, np.abs(Z + h) - tt / 2, 0.9)
-        shape = smin(shape, tab, 4.0)
+        shape = smin(shape, tab, 6.5)
         shape = smax(shape, -(rr - R), 0.6)
         slot = length2(np.maximum(np.abs(ay - half) - p.get('slot', 3.0), 0), X) - p.get('hole_r', 5.2)
         shape = smax(shape, -np.maximum(slot, np.abs(Z + h) - 12), 0.5)
         return shape
 
     sdfgen.PARTS['cb_billet'] = cb_billet
+
+    def cv_housing(X, Y, Z, p):
+        """Bolt-on CV outer race (axis X, mating face at x=0, body toward +X), as sdfgen.cv_housing but with the
+        scallops between the bolts blended into the body instead of cut square."""
+        R, L, n = p['R'], p['L'], p['n']
+        prof = [(0, R), (L * 0.55, R), (L * 0.75, R * 0.93), (L, R * 0.80)]
+        shape = sdfgen.revolve(X, Y, Z, prof)
+        shape = smax(shape, -(cyl(Y, Z, X, R * 0.55, -5, L * 0.3)), 0.8)
+        for i in range(n):
+            a = np.radians(30 + i * 360 / n)
+            shape = smax(shape, -cyl(Y - p['r_bc'] * np.cos(a), Z - p['r_bc'] * np.sin(a), X, p['r_hole'], -5, L * 0.8), 0.6)
+            a2 = np.radians(i * 360 / n)
+            sc = cyl(Y - (R + p['r_hole'] * 0.9) * np.cos(a2), Z - (R + p['r_hole'] * 0.9) * np.sin(a2), X, p['r_hole'] * 1.9, L * 0.35, L * 2)
+            shape = smax(shape, -sc, 4.5)
+        return shape
+
+    sdfgen.PARTS['cv_housing'] = cv_housing
+
+    def fork(X, Y, Z, p):
+        """sdfgen.fork with the crotch between the ears blended by p['carve_k'] (forged inner fillets, no pinch)."""
+        dc, w = p['dc'], p['w']
+        ear, yin = sdfgen.fork_ears(X, Y, Z, p)
+        body = sdfgen.loft(X, Y, Z, p['body'])
+        rc = p.get('crotch', yin * 1.0)
+        carve = np.minimum(length2(length2(X, Y), Z) - rc, cyl(X, Y, Z, rc * 0.96, -w, w))
+        body = smax(body, -carve, p.get('carve_k', 2.5))
+        shape = smin(ear, body, p.get('k', 4.0))
+        fl = p.get('flange')
+        if fl:
+            x0, t = fl['x'], fl['t']
+            if fl.get('kind') == 'lobed':
+                core = cyl(Y, Z, X, fl['r_core'], x0, x0 + t)
+                lobes = None
+                for i in range(fl['n']):
+                    ang = np.radians(fl.get('phase', 45) + i * 360.0 / fl['n'])
+                    cy, cz = fl['r_bc'] * np.cos(ang), fl['r_bc'] * np.sin(ang)
+                    lb = cyl(Y - cy, Z - cz, X, fl['r_lobe'], x0, x0 + t)
+                    lobes = lb if lobes is None else np.minimum(lobes, lb)
+                disc = smin(core, lobes, fl.get('k', 9.0))
+                disc = np.maximum(disc, np.maximum(X - (x0 + t), x0 - X))
+            else:
+                disc = cyl(Y, Z, X, fl['r'], x0, x0 + t)
+            shape = smin(shape, disc, p.get('k_fl', 5.0))
+            shape = np.maximum(shape, X - (x0 + t))
+            for i in range(fl['n']):
+                ang = np.radians(fl.get('phase', 45) + i * 360.0 / fl['n'])
+                cy, cz = fl['r_bc'] * np.cos(ang), fl['r_bc'] * np.sin(ang)
+                shape = smax(shape, -cyl(Y - cy, Z - cz, X, fl['r_hole'], x0 - 50, x0 + t + 50), 0.6)
+            if fl.get('pilot_r') and fl.get('pilot_d', 2.5) > 0:
+                pr, pd = fl['pilot_r'], fl.get('pilot_d', 2.5)
+                fx = x0 + t
+                shape = smax(shape, -cyl(Y, Z, X, pr, fx - pd, fx + 10), 0.5)
+        shape = smax(shape, -cyl(X, Z, Y, dc / 2 + 0.25, -w, w), 0.7)
+        if p.get('saddle'):
+            shape = smax(shape, (-0.10 * dc) - X, 0.8)
+        return shape
+
+    sdfgen.PARTS['fork'] = fork
+
+    _fork_geom = build.Shaft.fork_geom
+
+    def fork_geom(self, dc=None, w=None):
+        """Forged yoke ears with broader roots, a generous blend into the body and flatter cup bosses."""
+        g = _fork_geom(self, dc, w)
+        g.update(k=7.0, hb=round(g['ew'] / 2 * 1.42, 3), camber=round(0.045 * g['dc'], 3), carve_k=5.5)
+        return g
+
+    build.Shaft.fork_geom = fork_geom
+
+    def deepen_bellows(prof, k=1.35):
+        """Pushes each crest out and each valley in (relative to its neighbours), keeping the clamp seats."""
+        out = [tuple(q) for q in prof]
+        for i in range(2, len(prof) - 2):
+            base = (prof[i - 1][1] + prof[i + 1][1]) / 2
+            out[i] = (prof[i][0], max(1.0, base + (prof[i][1] - base) * k))
+        return [list(q) for q in out]
+
+    def swage_curves(prof, n=8):
+        """Replaces every steep straight cone of a turned profile by a smootherstep curve that meets both
+        neighbouring cylinders tangentially (how a swaged or forged neck really looks)."""
+        out = [list(prof[0])]
+        for (x0, r0), (x1, r1) in zip(prof[:-1], prof[1:]):
+            if abs(r1 - r0) > 6 and abs(x1 - x0) > 6:
+                for k in range(1, n):
+                    t = k / n
+                    e = t * t * t * (t * (t * 6 - 15) + 10)
+                    out.append([x0 + (x1 - x0) * t, r0 + (r1 - r0) * e])
+            out.append([x1, r1])
+        return out
 
     def new_shaft():
         spec = dict(pn='CFG-PARTS', series=SERIES, tube_od=2 * R_WELD, phase=PHASE, cap_mat='cap', balance_weights=False,
@@ -120,7 +210,7 @@ if not IN_BLENDER:
         return sh.end('cv', 0.0, -1, dict(cv_r=62.5, cv_len=36.0, bolts=6, boot_ribs=5, boot_len=60.0))
 
     def part_dc(sh):
-        return sh.end('dc', 0.0, -1, dict(dc_outer='flange_round', bolts=4))
+        return sh.end('dc', 0.0, -1, dict(dc_outer='flange_round', bolts=4, flange_t=9.0))
 
     CUSH_R, CUSH_W = 56.0, 40.0
 
@@ -130,7 +220,7 @@ if not IN_BLENDER:
         x2 = sh.cb_joint(0.0, opt)
         x_cb = sh.marks['cb'][0]
         t = 5.5
-        p = dict(R=CUSH_R - 0.5, t=t, width=CUSH_W + 6, lip=5.0, h=0.62 * CUSH_R, holes=2 * (CUSH_R + t + 17),
+        p = dict(R=CUSH_R - 0.5, t=t, width=CUSH_W + 6, lip=3.0, h=0.62 * CUSH_R, holes=2 * (CUSH_R + t + 17),
                  tab_w=32.0, tab_t=8.0, hole_r=5.6, slot=3.5)
         reach = p['holes'] / 2 + 14
         rz = CUSH_R + t + 3
@@ -147,8 +237,8 @@ if not IN_BLENDER:
 
     PARTS = {
         'flex_end': part_flex,
-        'ujoint_end_flange': part_flange('flange_round', bolts=4),
-        'ujoint_end_flange6': part_flange('flange_round', bolts=6),
+        'ujoint_end_flange': part_flange('flange_round', bolts=4, flange_t=9.5),
+        'ujoint_end_flange6': part_flange('flange_round', bolts=6, flange_t=9.5),
         'ujoint_end_flange_lobed': part_flange('flange_lobed'),
         'ujoint_end_slip': part_slip,
         'ujoint_end_weld': part_weld,
@@ -157,7 +247,8 @@ if not IN_BLENDER:
         'center_bearing': part_center,
     }
 
-    def stage1(only):
+    def stage1(only, lite=False):
+        """lite: the phone set (<name>_lite.glb), about half the triangles and coarser turned profiles."""
         os.makedirs(WORK, exist_ok=True)
         parts = []
         for name, fn in PARTS.items():
@@ -179,18 +270,29 @@ if not IN_BLENDER:
                     cap = {'rubber_boot': 64, 'support_bush': 72}.get(o.get('mat'), 88)
                     if o['type'] == 'lathe' and o.get('mat') in ('rubber', 'rubber_boot'):
                         o['fillet'] = max(o.get('fillet', 0.6), 2.4)        # rounded bellows crests and roots
-                    o = dict(o, segs=int(min(o.get('segs', 96), cap, max(36, round(2 * math.pi * r / 2.8)))))
+                        o['profile'] = deepen_bellows(o['profile'])
+                    if o['type'] == 'lathe' and o.get('mat') == 'forged' and len(o['profile']) >= 5:
+                        o['fillet'] = max(o.get('fillet', 0.6), 4.0)        # swaged adapters blend into their cylinders
+                        o['profile'] = swage_curves(o['profile'])
+                    if lite:
+                        o = dict(o, segs=int(min(o.get('segs', 96), cap * 0.7, max(28, round(2 * math.pi * r / 4.0)))))
+                    else:
+                        o = dict(o, segs=int(min(o.get('segs', 96), cap, max(36, round(2 * math.pi * r / 2.8)))))
                 if o.get('type') == 'ply':
                     kind = o['file'].rsplit('_', 1)[0]
                     o = dict(o, file=meshes[o['file']], name=o.get('name') or f"{o['file'].rsplit('_', 1)[0]}_{i}")
                     o['kind'] = kind
                     if kind == 'flex_disc':
                         o['decimate'] = 1.0      # collapse from the full marching-cubes mesh (a pre-decimated disc stalls)
+                    if kind == 'cross':
+                        o['mat'] = 'cross'       # bare forged spider with ground trunnions, lighter than the paint
+                    if kind == 'cv_housing':
+                        o['mat'] = 'zinc_dark'   # phosphated outer race rather than bright plating
                 objs.append({k: v for k, v in o.items() if v is not None})
             meta = dict(sh.meta, weld_r_mm=R_WELD, series=SERIES, tip_mm=round(tip, 3))
-            parts.append(dict(name=name, objects=objs, meta=meta))
+            parts.append(dict(name=name + ('_lite' if lite else ''), objects=objs, meta=meta))
             print(f'{name}: {len(objs)} objects, tip {tip:.1f} mm', flush=True)
-        job = os.path.join(WORK, 'parts.json')
+        job = os.path.join(WORK, 'parts_lite.json' if lite else 'parts.json')
         json.dump(dict(parts=parts, work=WORK, preview=PREVIEW), open(job, 'w'), indent=1)
         return job
 
@@ -205,30 +307,39 @@ if not IN_BLENDER:
             raise SystemExit(r.returncode)
         return os.path.getsize(src), os.path.getsize(dst)
 
-    def main():
-        args = sys.argv[1:]
-        only = None
-        if '--only' in args:
-            only = set(args[args.index('--only') + 1].split(','))
-        job = stage1(only)
-        env = dict(os.environ, CFG_PREVIEW='0' if '--no-preview' in args else '1')
+    def blender_run(job, preview):
+        env = dict(os.environ, CFG_PREVIEW='1' if preview else '0')
         cmd = [BLENDER, '-b', '--factory-startup', '-P', os.path.abspath(__file__), '--', job]
         r = subprocess.run(cmd, capture_output=True, text=True, errors='replace', env=env)
         log = r.stdout + r.stderr
-        open(os.path.join(WORK, 'blender.log'), 'w', encoding='utf-8').write(log)
+        open(job.replace('.json', '.log'), 'w', encoding='utf-8').write(log)
         for line in log.splitlines():
             if line.startswith(('PART', 'PREVIEW', 'Traceback', 'Error')) or 'Error' in line[:40]:
                 print(line)
         if r.returncode:
             print(log[-4000:])
             raise SystemExit(r.returncode)
+
+    def main():
+        args = sys.argv[1:]
+        only = None
+        if '--only' in args:
+            only = set(args[args.index('--only') + 1].split(','))
+        jobs = []
+        if '--lite-only' not in args:
+            jobs.append(stage1(only))
+            blender_run(jobs[0], '--no-preview' not in args)
+        if '--no-lite' not in args:
+            jobs.append(stage1(only, lite=True))
+            blender_run(jobs[-1], False)
         if '--no-pack' in args:
             return
         total = 0
-        for p in json.load(open(job))['parts']:
-            a, b = pack(p['name'])
-            total += b
-            print(f"PACK {p['name']}: {a / 1024:.0f} KB -> {b / 1024:.0f} KB")
+        for job in jobs:
+            for p in json.load(open(job))['parts']:
+                a, b = pack(p['name'])
+                total += b
+                print(f"PACK {p['name']}: {a / 1024:.0f} KB -> {b / 1024:.0f} KB")
         print(f'PACK total {total / 1024:.0f} KB in {OUT_DIR}')
 
 
@@ -249,6 +360,7 @@ GLTF_MATS = {
     'cap_bronze': ('bronze', (0.62, 0.42, 0.30), 1.0, 0.32, 0.0),
     'cast_bare': ('steel_cast', (0.26, 0.26, 0.27), 1.0, 0.6, 0.0),
     'steel_dark': ('steel_black_oxide', (0.16, 0.16, 0.17), 0.9, 0.32, 0.0),
+    'cross': ('steel_cross', (0.40, 0.40, 0.42), 1.0, 0.42, 0.0),
     'seal': ('rubber_seal', (0.022, 0.022, 0.024), 0.0, 0.5, 0.0),
     'zinc': ('zinc_plated', (0.60, 0.61, 0.60), 1.0, 0.38, 0.0),
     'zinc_dark': ('zinc_dark', (0.44, 0.45, 0.46), 1.0, 0.36, 0.0),
@@ -404,7 +516,9 @@ def blender_part(part, shaftgen):
         if spec.get('type') != 'ply':
             continue
         n = tri_count(o.data)
-        cap = int(BUDGET.get(spec.get('kind') or spec['name'].rsplit('_', 1)[0], 6000) * PART_SCALE.get(part['name'], 1.0))
+        lite = part['name'].endswith('_lite')
+        base = part['name'][:-5] if lite else part['name']
+        cap = int(BUDGET.get(spec.get('kind') or spec['name'].rsplit('_', 1)[0], 6000) * PART_SCALE.get(base, 1.0) * (0.45 if lite else 1.0))
         if n > cap:
             # decimate, then copy the normals of the dense marching-cubes surface back onto the light mesh
             hi_res = bpy.data.objects.new(o.name + '_hi', o.data.copy())

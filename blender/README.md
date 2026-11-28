@@ -16,6 +16,7 @@ forged yokes, crosses, flex disc, CV race and the billet carrier housing are SDF
     python blender/export_config_parts.py                 # all parts
     python blender/export_config_parts.py --only cv_end   # one part (comma list)
     python blender/export_config_parts.py --no-preview    # skip the Eevee previews
+    python blender/export_config_parts.py --lite-only     # only the phone set (<name>_lite.glb)
 
 Needs the system Python with numpy + scikit-image, Blender 5.3 at `D:\Blender\blender.exe` and Node (the last step runs
 `npx -y gltfpack -cc -kn -km -ke -vn 10`, meshopt; Draco/KTX2 are not supported by the viewer). Previews of every part go
@@ -25,4 +26,5 @@ Parts: `flex_end`, `ujoint_end_flange` (round 4 bolt), `ujoint_end_flange6`, `uj
 `ujoint_end_weld` (loose outboard caps), `double_cardan` (CV head with round flange), `cv_end`, `center_bearing`.
 Contract (see the header of `site/src/components/configurator/scene.ts`): metres, axis +X, origin at the tube weld, end
 parts run toward -X, the centre bearing runs +X over `length_mm`; joints are authored as a Spicer 1350 and the viewer
-scales them per series. The root node carries `weld_r_mm` (tube radius at the weld).
+scales them per series. The root node carries `weld_r_mm` (tube radius at the weld). Every part also exists as
+`<name>_lite.glb` (about half the triangles) which the viewer loads on phones and low-memory devices.

@@ -67,7 +67,7 @@ type Measured = { root: THREE.Object3D; len: number; weldR: number; weldR2?: num
 type Mats = ReturnType<typeof makeMaterials>;
 
 const BG = 0x0c0c0e;
-const TILE = 0.024;
+const TILE = 0.0105;
 const isUJ = (j: JointType) => j.startsWith('ujoint_');
 const smooth = (t: number) => t * t * (3 - 2 * t);
 /** Smootherstep: zero slope and curvature at both ends (rounded swage shoulders). */
@@ -116,9 +116,9 @@ const carbonTexture = () =>
       for (let j = 0; j < n; j++) {
         const horizontal = (i + j) % 4 < 2;
         const g = horizontal ? c.createLinearGradient(0, j * s, 0, j * s + s) : c.createLinearGradient(i * s, 0, i * s + s, 0);
-        g.addColorStop(0, '#0a0b0c');
-        g.addColorStop(0.5, horizontal ? '#34373c' : '#24262a');
-        g.addColorStop(1, '#0a0b0c');
+        g.addColorStop(0, '#111214');
+        g.addColorStop(0.5, horizontal ? '#232528' : '#1c1e21');
+        g.addColorStop(1, '#111214');
         c.fillStyle = g;
         c.fillRect(i * s, j * s, s, s);
       }
@@ -149,18 +149,25 @@ function labelTexture(power: number) {
 
 /** Normal map of a MIG weld bead: overlapping crescent ripples along the circumference (u), across the bead (v). */
 function weldRippleTexture() {
-  const W = 128;
+  const W = 512;
   const H = 32;
-  const ripples = 4;
+  const ripples = 16;
+  // seeded jitter: every crescent gets its own spacing, height and fade, like a hand-laid MIG bead
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const edges: number[] = [0];
+  for (let i = 1; i < ripples; i++) edges.push((i + (rnd() - 0.5) * 0.55) / ripples);
+  edges.push(1);
+  const amps = edges.map(() => 0.45 + 0.55 * rnd());
   const h = new Float32Array(W * H);
   for (let y = 0; y < H; y++) {
     const v = (y + 0.5) / H - 0.5;
     for (let x = 0; x < W; x++) {
-      const u = (x + 0.5) / W;
-      // crescents with a slightly wandering pitch and height, like a hand-laid MIG bead
-      const p = (u * ripples + 2.2 * v * v + 0.06 * Math.sin(u * Math.PI * 2 * 3)) % 1;
-      const amp = 0.75 + 0.25 * Math.sin(u * Math.PI * 2 * 5 + 1.3);
-      h[y * W + x] = Math.pow(p, 0.55) * amp * (1 - 2.4 * v * v);
+      const u = ((x + 0.5) / W + 0.035 * v * v * ripples) % 1;
+      let k = 0;
+      while (k < ripples - 1 && u >= edges[k + 1]) k++;
+      const p = (u - edges[k]) / (edges[k + 1] - edges[k]);
+      h[y * W + x] = Math.pow(p, 0.6) * amps[k] * (1 - 2.6 * v * v);
     }
   }
   return canvasTexture(
@@ -199,24 +206,25 @@ function makeMaterials() {
     ripple,
     // real-part materials (GLB meshes carry no UVs: no maps, no anisotropy)
     paint: phys({ color: 0x0b0b0c, metalness: 0.1, roughness: 0.48, clearcoat: 0.5, clearcoatRoughness: 0.26 }),
-    weld: phys({ color: 0x0b0b0c, metalness: 0.1, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.4, normalMap: ripple, normalScale: new THREE.Vector2(0.22, 0.22) }),
+    weld: phys({ color: 0x0b0b0c, metalness: 0.1, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.4, normalMap: ripple, normalScale: new THREE.Vector2(0.16, 0.16) }),
     machined: phys({ color: 0xc9ccd1, metalness: 1, roughness: 0.22 }),
     faced: phys({ color: 0xb7babf, metalness: 1, roughness: 0.3 }),
     cup: phys({ color: 0xaeb1b6, metalness: 1, roughness: 0.27 }),
     oxide: phys({ color: 0x34363a, metalness: 0.9, roughness: 0.32 }),
-    zinc: phys({ color: 0xc4c7c9, metalness: 1, roughness: 0.36 }),
-    zincDark: phys({ color: 0x8e9195, metalness: 1, roughness: 0.34 }),
+    cross: phys({ color: 0x9a9da3, metalness: 1, roughness: 0.34 }),
+    zinc: phys({ color: 0xbfc2c4, metalness: 1, roughness: 0.46 }),
+    zincDark: phys({ color: 0x8a8d91, metalness: 1, roughness: 0.44 }),
     bronze: phys({ color: 0xb98a63, metalness: 1, roughness: 0.32 }),
     seal: phys({ color: 0x0d0d0f, metalness: 0, roughness: 0.5 }),
     rubberDisc: phys({ color: 0x1b1c1e, metalness: 0, roughness: 0.82, sheen: 0.3, sheenRoughness: 0.8, sheenColor: 0x2a2b2e }),
     anodized: phys({ color: 0x1c1d21, metalness: 0.75, roughness: 0.36, clearcoat: 0.2, clearcoatRoughness: 0.4 }),
-    billetBare: phys({ color: 0xcfd2d6, metalness: 1, roughness: 0.36 }),
+    billetBare: phys({ color: 0xcfd2d6, metalness: 1, roughness: 0.45 }),
     tube: phys({ color: 0x0f1012, metalness: 0.25, roughness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.35 }),
     steel: phys({ color: 0xc3c6cb, metalness: 1, roughness: 0.34, roughnessMap: brushed, anisotropy: 0.5 }),
     forged: phys({ color: 0x9a9ea5, metalness: 1, roughness: 0.42, roughnessMap: brushed }),
     darkSteel: phys({ color: 0x5d6168, metalness: 1, roughness: 0.38, roughnessMap: brushed }),
     blackOxide: phys({ color: 0x1b1c1f, metalness: 0.85, roughness: 0.42 }),
-    rubber: phys({ color: 0x121315, metalness: 0, roughness: 0.82 }),
+    rubber: phys({ color: 0x1a1b1e, metalness: 0, roughness: 0.9, sheen: 0.25, sheenRoughness: 0.8, sheenColor: 0x2c2d30 }),
     pu85: phys({ color: 0xff5b14, metalness: 0, roughness: 0.48, clearcoat: 0.25, clearcoatRoughness: 0.5 }),
     pu95: phys({ color: 0xd9440c, metalness: 0, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.45 }),
     billet: phys({ color: 0xc9ccd2, metalness: 1, roughness: 0.22, roughnessMap: brushed, anisotropy: 0.4 }),
@@ -271,6 +279,7 @@ function glbMaterial(m: Mats, name: string): THREE.Material | null {
   if (s.includes('steel_machined')) return m.machined;
   if (s.includes('steel_faced')) return m.faced;
   if (s.includes('steel_cup')) return m.cup;
+  if (s.includes('steel_cross')) return m.cross;
   if (s.includes('black_oxide') || s.includes('steel_cast')) return m.oxide;
   if (s.includes('zinc_dark')) return m.zincDark;
   if (s.includes('zinc')) return m.zinc;
@@ -674,6 +683,8 @@ class PartLibrary {
     private base: string,
     private mats: Mats,
     private onLoaded: () => void,
+    /** phones: <name>_lite.glb (about half the triangles), falling back to the full part */
+    private lite = false,
   ) {
     this.loader.setMeshoptDecoder(MeshoptDecoder);
   }
@@ -689,7 +700,8 @@ class PartLibrary {
   }
   private async load(file: PartFile) {
     try {
-      const gltf = await this.loader.loadAsync(`${this.base}/models/parts/${file}.glb`);
+      const url = (name: string) => `${this.base}/models/parts/${name}.glb`;
+      const gltf = this.lite ? await this.loader.loadAsync(url(`${file}_lite`)).catch(() => this.loader.loadAsync(url(file))) : await this.loader.loadAsync(url(file));
       const scene = gltf.scene;
       let root: THREE.Object3D = scene;
       const box = new THREE.Box3().setFromObject(scene);
@@ -783,7 +795,8 @@ function beadGeometry(r: number) {
   for (let i = 0; i <= N; i++) {
     const t = i / N;
     const base = r - 0.0024 + 0.0022 * t;
-    pts.push(new THREE.Vector2(base + (top - base) * Math.pow(Math.sin(Math.PI * t), 0.75), -w + 2 * w * t));
+    // soft toes: the bead flows into the yoke neck and the tube instead of standing up as a collar
+    pts.push(new THREE.Vector2(base + (top - base) * Math.pow(Math.sin(Math.PI * t), 1.15), -w + 2 * w * t));
   }
   pts.push(new THREE.Vector2(r - 0.0012, w));
   const geo = new THREE.LatheGeometry(pts, 96);
@@ -862,7 +875,7 @@ function studioEnvironment() {
 function contactShadow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, floorY: number, res: number, hide: (THREE.Object3D | null)[]) {
   const W = 3.4;
   const D = 0.9;
-  const H = 0.42;
+  const H = 0.26;
   const target = new THREE.WebGLRenderTarget(res, Math.round((res * D) / W));
   const blurTarget = new THREE.WebGLRenderTarget(target.width, target.height);
   target.texture.generateMipmaps = blurTarget.texture.generateMipmaps = false;
@@ -884,7 +897,7 @@ function contactShadow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, floorY
   depth.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       'gl_FragColor = vec4( vec3( 1.0 - fragCoordZ ), opacity );',
-      'gl_FragColor = vec4( vec3( 0.0 ), pow( 1.0 - fragCoordZ, 1.6 ) * 1.25 );',
+      'gl_FragColor = vec4( vec3( 0.0 ), pow( 1.0 - fragCoordZ, 2.2 ) * 1.6 );',
     );
   };
   depth.depthTest = false;
@@ -913,6 +926,11 @@ function contactShadow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, floorY
       group.scale.x = Math.max(1, (L + 0.5) / W);
       api.dirty = true;
     },
+    setFloor(y: number) {
+      if (Math.abs(group.position.y - (y + 0.0006)) < 1e-5) return;
+      group.position.y = y + 0.0006;
+      api.dirty = true;
+    },
     render() {
       const bg = scene.background;
       const fog = scene.fog;
@@ -928,8 +946,8 @@ function contactShadow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, floorY
         renderer.clear();
         renderer.render(scene, cam);
         scene.overrideMaterial = null;
-        blur(3.2);
-        blur(1.2);
+        blur(2.2);
+        blur(0.8);
       } finally {
         scene.overrideMaterial = null;
         renderer.setRenderTarget(null);
@@ -1030,6 +1048,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   key.shadow.mapSize.set(1024, 1024);
   Object.assign(key.shadow.camera, { left: -1.7, right: 1.7, top: 1.1, bottom: -1.1, near: 0.5, far: 7 });
   key.shadow.radius = 4;
+  key.shadow.intensity = 0.7; // self-shadowing reads, but joint cavities never drop to pure black
   key.shadow.bias = -0.0003;
   key.shadow.normalBias = 0.012;
   scene.add(key);
@@ -1040,9 +1059,12 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   warm.position.set(2.5, 0.3, -1.5);
   scene.add(warm);
   // soft fill from the camera side so the joint cavities do not drop to black
-  const fill = new THREE.DirectionalLight(0xffffff, 0.55);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.9);
   fill.position.set(-0.6, 0.35, 2.2);
   scene.add(fill);
+  const under = new THREE.DirectionalLight(0xdfe6ff, 0.4);
+  under.position.set(0.5, -1.1, 1.7);
+  scene.add(under);
   scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x08080a, envTex ? 0.2 : 0.6));
 
   // floor: unlit and not tone mapped, so it reads as the studio backdrop; the shaft is grounded by a blurred contact
@@ -1083,7 +1105,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   const warmGeo = new THREE.BoxGeometry(0.001, 0.001, 0.001);
   const warmup = new THREE.Group();
   warmup.visible = false;
-  for (const mat of [M.paint, M.weld, M.machined, M.faced, M.cup, M.oxide, M.zinc, M.zincDark, M.bronze, M.seal, M.rubberDisc, M.anodized, M.billetBare, M.rubber, M.pu85, M.pu95, M.accent]) {
+  for (const mat of [M.paint, M.weld, M.machined, M.faced, M.cup, M.oxide, M.cross, M.zinc, M.zincDark, M.bronze, M.seal, M.rubberDisc, M.anodized, M.billetBare, M.rubber, M.pu85, M.pu95, M.accent]) {
     const w = new THREE.Mesh(warmGeo, mat);
     w.castShadow = w.receiveShadow = true;
     warmup.add(w);
@@ -1145,7 +1167,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       applyLayout();
       requestRender();
     }
-  });
+  }, lowPower);
 
   const hot = new Map<string, HTMLElement>();
   const hotTexts = new Map<string, [string, string]>();
@@ -1284,6 +1306,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   const cloneLayout = (l: Layout): Layout => ({ ...l, splits: l.splits.slice(), spans: l.spans.slice(), joints: l.joints.slice(), cR1: l.cR1.slice(), cR2: l.cR2.slice() });
 
   let settled = false;
+  const floorBox = new THREE.Box3();
 
   /** Eases the current layout toward the goal in place (no allocations per frame); false once settled. */
   function stepLayout(k: number): boolean {
@@ -1378,7 +1401,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       b.position.x = x;
       b.scale.x = mirror ? -1 : 1;
     };
-    M.ripple.repeat.set(Math.max(8, Math.round((2 * Math.PI * cur.R) / 0.0096)), 1);
+    M.ripple.repeat.set(Math.max(2, Math.round((2 * Math.PI * cur.R) / (16 * 0.0026))), 1);
     let longest = 0;
     runs.forEach(([a, b, rA, rB], i) => {
       const len = Math.max(b - a, 0.03);
@@ -1393,6 +1416,14 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     });
     contact?.setLength(cur.L);
     renderer.shadowMap.needsUpdate = true;
+    // the floor sits just under the lowest hardware, so the shaft rests on its shadow instead of hovering
+    floorBox.setFromObject(shaft);
+    if (Number.isFinite(floorBox.min.y)) {
+      const fy = Math.min(-0.03, floorBox.min.y - 0.004);
+      floor.position.y = fy;
+      contact?.setFloor(fy);
+      if (blob) blob.position.y = fy + 0.0006;
+    }
     if (blob) blob.scale.x = cur.L + 0.25;
     // workshop sticker on the longest tube
     const [a, b] = runs[longest];

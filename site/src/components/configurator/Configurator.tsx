@@ -56,7 +56,9 @@ export default function Configurator({ pricing, base, preset }: Props) {
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     const c = q.get('cfg');
-    const from = q.get('from') ?? '';
+    const raw = q.get('from') ?? '';
+    // catalog products without their own preset start from the closest generic build (two-piece or one-piece)
+    const from = PRESETS[raw] ? raw : /two-piece/.test(raw) ? 'custom-two-piece-driveshaft' : /driveshaft|one-piece/.test(raw) ? 'custom-one-piece-driveshaft' : raw;
     if (c) {
       const d = decodeConfig(c);
       if (d) {
