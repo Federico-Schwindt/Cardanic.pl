@@ -10,8 +10,10 @@
    roundel and number plate on the nose, the shaft bolted to companion flanges on the gearbox output and the diff
    pinion, x-ray reveal, camera path, 180 frames in full HD.
 5. Test: `blender -b blender/cardanic_hero.blend -P blender/render.py -- --frames 1,60,125,150,180 --out blender/renders/test --samples 48 --pct 60`
-6. Full: `blender -b blender/cardanic_hero.blend -P blender/render.py -- --all --out blender/renders/full --skip-existing`
-   (about 2 hours on the RX 7600; it needs about 4 GB of free video memory, so close games and other 3D apps).
+6. Full: `python tools/render-hero.py blender/renders/full` renders all 180 frames and resumes after any stop. Before
+   each batch it reads the free video memory: with 3.5 GB free the batch goes to the RX 7600 (about 35 s a frame,
+   under 2 hours in all), otherwise to the CPU at low priority (about 160 s a frame). A game or another 3D app that
+   takes the video memory mid-render only costs time, not the render.
 7. `node tools/encode-hero.mjs blender/renders/full` writes the web frame sequences (1920 px desktop, 1080 px phone)
    and the poster into `site/public/hero/`.
 
