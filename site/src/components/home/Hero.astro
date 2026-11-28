@@ -55,11 +55,11 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
       sizes="100vw"
       priority
       class="absolute inset-0"
-      imgClass={`h-full w-full object-cover ${scrub ? 'object-[50%_42%] max-md:scale-[1.35] md:translate-x-[10%]' : 'object-[60%_50%] opacity-50'}`}
+      imgClass={`h-full w-full object-cover ${scrub ? 'object-[50%_42%] md:translate-x-[10%] max-md:object-contain max-md:object-top max-md:origin-top max-md:scale-[1.75] max-md:translate-y-[7svh]' : 'object-[60%_50%] opacity-50'}`}
     />
     <canvas data-hero-canvas class="absolute inset-0 h-full w-full opacity-0 transition-opacity duration-700" aria-hidden="true"></canvas>
 
-    <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(11,11,12,0.92)_0%,rgba(11,11,12,0.55)_34%,transparent_62%)] max-md:bg-[linear-gradient(0deg,rgba(11,11,12,0.97)_30%,rgba(11,11,12,0.35)_62%,rgba(11,11,12,0.55)_100%)]"></div>
+    <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(11,11,12,0.92)_0%,rgba(11,11,12,0.55)_34%,transparent_62%)] max-md:bg-[linear-gradient(0deg,rgba(11,11,12,0.98)_34%,rgba(11,11,12,0.2)_60%,rgba(11,11,12,0.25)_100%)]"></div>
     <div class="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-ink to-transparent"></div>
 
     <div class="wrap relative flex h-full flex-col justify-end pb-8 pt-24 md:justify-center md:pb-28">
@@ -163,7 +163,12 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
     const frames: (HTMLImageElement | undefined)[] = new Array(set.count);
     let current = -1;
     let wanted = 0;
+    let prog = 0;
 
+    const smooth = (a: number, b: number, x: number) => {
+      const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+      return t * t * (3 - 2 * t);
+    };
     const fit = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
       canvas.width = Math.round(canvas.clientWidth * dpr);
@@ -179,16 +184,20 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
     };
     function draw() {
       const img = nearest(wanted);
-      if (!img || wanted === current) return;
+      if (!img || (wanted === current && !mobile)) return;
       current = wanted;
       const cw = canvas.width;
       const ch = canvas.height;
-      const s = Math.max(cw / img.naturalWidth, ch / img.naturalHeight) * (mobile ? 1.35 : 1);
+      // desktop: cover, nudged right of the headline; phone: fit to width x1.75 at the top, above the text
+      const s = mobile ? (cw / img.naturalWidth) * 1.75 : Math.max(cw / img.naturalWidth, ch / img.naturalHeight);
       const w = img.naturalWidth * s;
       const h = img.naturalHeight * s;
       ctx.fillStyle = '#0b0b0c';
       ctx.fillRect(0, 0, cw, ch);
-      ctx.drawImage(img, (cw - w) / 2 + (mobile ? 0 : cw * 0.1), (ch - h) * 0.42, w, h);
+      // phone: the film starts above the headline, then glides to the centre once the headline has faded
+      const k = smooth(0.08, 0.24, prog);
+      const y = mobile ? ch * 0.07 + ((ch - h) * 0.45 - ch * 0.07) * k : (ch - h) * 0.42;
+      ctx.drawImage(img, (cw - w) / 2 + (mobile ? 0 : cw * 0.1), y, w, h);
     }
     const load = (i: number) =>
       new Promise<void>((resolve) => {
@@ -213,10 +222,6 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
     const { gsap } = await import('gsap');
     const { ScrollTrigger } = await import('gsap/ScrollTrigger');
     gsap.registerPlugin(ScrollTrigger);
-    const smooth = (a: number, b: number, x: number) => {
-      const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
-      return t * t * (3 - 2 * t);
-    };
     ScrollTrigger.create({
       trigger: root,
       start: 'top top',
@@ -224,6 +229,7 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
       scrub: 0.4,
       onUpdate: (st) => {
         const p = st.progress;
+        prog = p;
         root.style.setProperty('--p', p.toFixed(4));
         wanted = Math.min(set.count - 1, Math.round(p * (set.count - 1)));
         requestAnimationFrame(draw);
