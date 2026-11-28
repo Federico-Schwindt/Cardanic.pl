@@ -207,7 +207,7 @@ export default function Configurator({ pricing, base, preset }: Props) {
   const mobileTotal = useTween(price.totalEur);
 
   return (
-    <div class="relative grid border-t border-line lg:grid-cols-[minmax(0,1.55fr)_minmax(420px,1fr)]">
+    <div data-cfg-root class="relative grid border-t border-line lg:grid-cols-[minmax(0,1.55fr)_minmax(420px,1fr)]">
       {/* Stage: sticky 3D view with the floating summary bar */}
       <div ref={stageRef} class="sticky top-16 z-20 h-[40vh] min-h-[250px] border-b border-line md:top-[72px] lg:h-[calc(100dvh-72px)] lg:border-b-0 lg:border-r">
         <Stage n={n} base={base} bottomInset={inset} onShare={share} />
@@ -308,7 +308,7 @@ export default function Configurator({ pricing, base, preset }: Props) {
       </div>
 
       {/* Mobile summary bar */}
-      <div class="glass fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-4 pr-[5.5rem] pt-3 lg:hidden">
+      <div class="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-line bg-ink-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-4 pr-[5.5rem] pt-3 backdrop-blur-md lg:hidden">
         <div class="min-w-0">
           <p class="text-xl font-semibold leading-tight">
             <Money eur={mobileTotal} />

@@ -3,7 +3,8 @@ import { LABELS, type NormalizedShaft } from '@cardanic/shared';
 import { Icon } from '../ui/Icon.tsx';
 import type { ShaftScene } from './scene.ts';
 
-type Status = 'poster' | 'loading' | 'ready' | 'failed';
+/** idle: phones wait for a tap (or the first configurator interaction) before loading three.js. */
+type Status = 'idle' | 'poster' | 'loading' | 'ready' | 'failed';
 
 /** Lightweight SVG silhouette shown before three.js loads (and as the fallback without WebGL). */
 function Poster({ n, loading }: { n: NormalizedShaft; loading: boolean }) {
@@ -57,47 +58,75 @@ export default function Stage({ n, base, bottomInset, onShare }: { n: Normalized
   const [spin, setSpin] = useState(false);
   const [labels, setLabels] = useState(true);
   const [reduced, setReduced] = useState(false);
+  const startRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const coarse = window.matchMedia('(max-width: 767px), (pointer: coarse)').matches;
     setReduced(rm);
-    setSpin(!rm);
+    // phones and tablets: no idle spin by default (render on demand saves battery)
+    setSpin(!rm && !coarse);
     let cancelled = false;
+    let started = false;
     let scene: ShaftScene | null = null;
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2') ?? probe.getContext('webgl');
-    if (!gl) {
-      setStatus('failed');
-      return;
-    }
-    (gl as WebGLRenderingContext).getExtension('WEBGL_lose_context')?.loseContext();
 
     const go = () => {
-      if (cancelled || !canvasRef.current) return;
+      if (cancelled || started || !canvasRef.current) return;
+      started = true;
+      detach();
+      // probing WebGL creates a context (hundreds of ms on a phone), so it only runs when the 3D view starts
+      const probe = document.createElement('canvas');
+      const gl = probe.getContext('webgl2') ?? probe.getContext('webgl');
+      if (!gl) {
+        setStatus('failed');
+        return;
+      }
+      (gl as WebGLRenderingContext).getExtension('WEBGL_lose_context')?.loseContext();
       setStatus('loading');
       import('./scene.ts')
         .then((m) => m.createShaftScene(canvasRef.current!, { base, reducedMotion: rm, labels: labelsRef.current, bottomInset: insetRef.current }))
-        .then((s) => {
+        .then(async (s) => {
           if (cancelled) return s.dispose();
           scene = s;
           sceneRef.current = s;
           s.update(nRef.current);
-          s.setSpin(!rm);
-          requestAnimationFrame(() => !cancelled && setStatus('ready'));
+          s.setSpin(!rm && !coarse);
+          await s.firstFrame();
+          if (!cancelled) setStatus('ready');
         })
         .catch((e) => {
           console.error('3D stage failed', e);
           if (!cancelled) setStatus('failed');
         });
     };
-    // three.js and part meshes load only after first paint, in idle time
+    startRef.current = go;
+
+    // phones: start on the first real interaction with the configurator (or the "View in 3D" button)
+    const root = canvasRef.current?.closest('[data-cfg-root]') ?? null;
+    const onInteract = (e: Event) => {
+      const t = e.target as Element | null;
+      if (e.type === 'click' && !t?.closest?.('button, input, select, label, [role="radio"], [role="option"], [role="tab"]')) return;
+      go();
+    };
+    const detach = () => {
+      root?.removeEventListener('click', onInteract, true);
+      root?.removeEventListener('input', onInteract, true);
+      root?.removeEventListener('change', onInteract, true);
+      window.removeEventListener('load', schedule);
+    };
+    // desktop: three.js and part meshes load after first paint, in idle time
     const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     const schedule = () => (ric ? ric(go, { timeout: 1200 }) : setTimeout(go, 150));
-    if (document.readyState === 'complete') schedule();
+    if (coarse) {
+      setStatus('idle');
+      root?.addEventListener('click', onInteract, true);
+      root?.addEventListener('input', onInteract, true);
+      root?.addEventListener('change', onInteract, true);
+    } else if (document.readyState === 'complete') schedule();
     else window.addEventListener('load', schedule, { once: true });
     return () => {
       cancelled = true;
-      window.removeEventListener('load', schedule);
+      detach();
       scene?.dispose();
       sceneRef.current = null;
     };
@@ -118,6 +147,14 @@ export default function Stage({ n, base, bottomInset, onShare }: { n: Normalized
     <div class="cfg-stage-bg absolute inset-0 overflow-hidden">
       <canvas ref={canvasRef} class={`absolute inset-0 h-full w-full transition-opacity duration-700 ${ready ? 'opacity-100' : 'opacity-0'}`} aria-label="Interactive 3D model of the configured driveshaft. Drag to orbit." role="img" />
       {!ready && <Poster n={n} loading={status === 'loading' || status === 'poster'} />}
+      {status === 'idle' && (
+        <div class="absolute inset-0 grid place-items-center" style={{ paddingBottom: `${(bottomInset * 100).toFixed(1)}%` }}>
+          <button type="button" class="btn btn-primary h-11 gap-2 px-5 text-sm" onClick={() => startRef.current()}>
+            <Icon name="cube" size={18} />
+            View in 3D
+          </button>
+        </div>
+      )}
       <div ref={labelsRef} class={`pointer-events-none absolute inset-0 ${ready ? '' : 'hidden'}`} aria-hidden="true" />
 
       <div class="pointer-events-none absolute left-4 top-4 grid max-w-[calc(100%-12.5rem)] gap-1.5 sm:max-w-[calc(100%-18rem)] md:left-6 md:top-5">

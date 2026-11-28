@@ -17,7 +17,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { HorizontalBlurShader } from 'three/addons/shaders/HorizontalBlurShader.js';
@@ -41,6 +40,8 @@ export type ShaftScene = {
   setBottomInset(f: number): void;
   zoom(factor: number): void;
   resetView(): void;
+  /** Resolves once shaders are compiled and the first frame is on screen. */
+  firstFrame(): Promise<void>;
   dispose(): void;
 };
 
@@ -69,6 +70,8 @@ const BG = 0x0c0c0e;
 const TILE = 0.024;
 const isUJ = (j: JointType) => j.startsWith('ujoint_');
 const smooth = (t: number) => t * t * (3 - 2 * t);
+/** Smootherstep: zero slope and curvature at both ends (rounded swage shoulders). */
+const smoother = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
 /* ------------------------------------------------------------------ textures */
 
@@ -154,8 +157,10 @@ function weldRippleTexture() {
     const v = (y + 0.5) / H - 0.5;
     for (let x = 0; x < W; x++) {
       const u = (x + 0.5) / W;
-      const p = (u * ripples + 2.2 * v * v) % 1;
-      h[y * W + x] = Math.pow(p, 0.55) * (1 - 2.4 * v * v);
+      // crescents with a slightly wandering pitch and height, like a hand-laid MIG bead
+      const p = (u * ripples + 2.2 * v * v + 0.06 * Math.sin(u * Math.PI * 2 * 3)) % 1;
+      const amp = 0.75 + 0.25 * Math.sin(u * Math.PI * 2 * 5 + 1.3);
+      h[y * W + x] = Math.pow(p, 0.55) * amp * (1 - 2.4 * v * v);
     }
   }
   return canvasTexture(
@@ -193,19 +198,19 @@ function makeMaterials() {
     carbon,
     ripple,
     // real-part materials (GLB meshes carry no UVs: no maps, no anisotropy)
-    paint: phys({ color: 0x101113, metalness: 0.1, roughness: 0.5, clearcoat: 0.45, clearcoatRoughness: 0.32 }),
-    weld: phys({ color: 0x101113, metalness: 0.1, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.4, normalMap: ripple, normalScale: new THREE.Vector2(0.9, 0.9) }),
+    paint: phys({ color: 0x0b0b0c, metalness: 0.1, roughness: 0.48, clearcoat: 0.5, clearcoatRoughness: 0.26 }),
+    weld: phys({ color: 0x0b0b0c, metalness: 0.1, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.4, normalMap: ripple, normalScale: new THREE.Vector2(0.22, 0.22) }),
     machined: phys({ color: 0xc9ccd1, metalness: 1, roughness: 0.22 }),
     faced: phys({ color: 0xb7babf, metalness: 1, roughness: 0.3 }),
     cup: phys({ color: 0xaeb1b6, metalness: 1, roughness: 0.27 }),
-    oxide: phys({ color: 0x232427, metalness: 0.9, roughness: 0.36 }),
+    oxide: phys({ color: 0x34363a, metalness: 0.9, roughness: 0.32 }),
     zinc: phys({ color: 0xc4c7c9, metalness: 1, roughness: 0.36 }),
     zincDark: phys({ color: 0x8e9195, metalness: 1, roughness: 0.34 }),
     bronze: phys({ color: 0xb98a63, metalness: 1, roughness: 0.32 }),
     seal: phys({ color: 0x0d0d0f, metalness: 0, roughness: 0.5 }),
     rubberDisc: phys({ color: 0x1b1c1e, metalness: 0, roughness: 0.82, sheen: 0.3, sheenRoughness: 0.8, sheenColor: 0x2a2b2e }),
     anodized: phys({ color: 0x1c1d21, metalness: 0.75, roughness: 0.36, clearcoat: 0.2, clearcoatRoughness: 0.4 }),
-    billetBare: phys({ color: 0xd2d5d9, metalness: 1, roughness: 0.24 }),
+    billetBare: phys({ color: 0xcfd2d6, metalness: 1, roughness: 0.36 }),
     tube: phys({ color: 0x0f1012, metalness: 0.25, roughness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.35 }),
     steel: phys({ color: 0xc3c6cb, metalness: 1, roughness: 0.34, roughnessMap: brushed, anisotropy: 0.5 }),
     forged: phys({ color: 0x9a9ea5, metalness: 1, roughness: 0.42, roughnessMap: brushed }),
@@ -242,13 +247,19 @@ function applyFinish(m: Mats, n: NormalizedShaft) {
   t.needsUpdate = true;
   // yokes and weld beads are painted with the assembled shaft; bare metal tubes keep painted forgings
   const gloss = n.finish === 'gloss_black';
-  Object.assign(m.paint, gloss ? { roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 } : { roughness: 0.5, clearcoat: 0.45, clearcoatRoughness: 0.32 });
+  Object.assign(m.paint, gloss ? { roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 } : { roughness: 0.48, clearcoat: 0.5, clearcoatRoughness: 0.26 });
   const w = m.weld;
+  // carbon tubes are bonded to their steel ends: a smooth collar instead of a rippled weld bead
+  const bonded = n.material === 'carbon';
+  if (bonded !== (w.normalMap === null)) {
+    w.normalMap = bonded ? null : m.ripple;
+    w.needsUpdate = true;
+  }
   if (n.finish === 'raw_clear' && n.material !== 'carbon') {
     w.color.copy(t.color);
     Object.assign(w, { metalness: 1, roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.2 });
   } else {
-    w.color.set(gloss ? 0x09090a : 0x101113);
+    w.color.set(gloss ? 0x09090a : 0x0b0b0c);
     Object.assign(w, { metalness: 0.1, roughness: gloss ? 0.32 : 0.55, clearcoat: gloss ? 1 : 0.3, clearcoatRoughness: gloss ? 0.08 : 0.4 });
   }
 }
@@ -729,16 +740,16 @@ function tubeGeometry(len: number, R: number, rA: number, rB: number) {
   const pts: THREE.Vector2[] = [];
   const neckA = Math.abs(R - rA) > 0.0008 ? 0.01 : 0.002;
   const neckB = Math.abs(R - rB) > 0.0008 ? 0.01 : 0.002;
-  const swA = Math.min(len * 0.32 - neckA, Math.max(0.018, Math.abs(R - rA) * 3.6));
-  const swB = Math.min(len * 0.32 - neckB, Math.max(0.018, Math.abs(R - rB) * 3.6));
+  const swA = Math.min(len * 0.32 - neckA, Math.max(0.02, Math.abs(R - rA) * 6));
+  const swB = Math.min(len * 0.32 - neckB, Math.max(0.02, Math.abs(R - rB) * 6));
   pts.push(new THREE.Vector2(0.0004, 0), new THREE.Vector2(rA, 0));
   for (let i = 0; i <= 12; i++) {
     const u = i / 12;
-    pts.push(new THREE.Vector2(rA + (R - rA) * smooth(u), neckA + swA * u));
+    pts.push(new THREE.Vector2(rA + (R - rA) * smoother(u), neckA + swA * u));
   }
   for (let i = 0; i <= 12; i++) {
     const u = i / 12;
-    pts.push(new THREE.Vector2(R + (rB - R) * smooth(u), len - neckB - swB + swB * u));
+    pts.push(new THREE.Vector2(R + (rB - R) * smoother(u), len - neckB - swB + swB * u));
   }
   pts.push(new THREE.Vector2(rB, len), new THREE.Vector2(0.0004, len));
   const segs = 80;
@@ -958,30 +969,56 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
   }
 }
 
+/** Yields to the browser between heavy setup steps (falls back to a timer when rAF is throttled). */
+const nextFrame = () =>
+  new Promise<void>((resolve) => {
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      resolve();
+    };
+    requestAnimationFrame(go);
+    setTimeout(go, 120);
+  });
+
 async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq: boolean, cleanup: (() => void)[]): Promise<ShaftScene> {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: hq, alpha: false, powerPreference: hq ? 'high-performance' : 'default' });
-  cleanup.push(() => renderer.dispose());
+  // phones and small-memory devices: no shadow map, no contact shadow, small environment; everywhere: render on demand
   const small = window.matchMedia('(max-width: 767px)').matches;
   const lowPower = !hq || small || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) < 4;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPower ? 1.5 : 2));
+  const dpr = window.devicePixelRatio || 1;
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: hq && !(lowPower && dpr >= 2),
+    alpha: false,
+    powerPreference: lowPower ? 'default' : 'high-performance',
+  });
+  cleanup.push(() => renderer.dispose());
+  renderer.setPixelRatio(Math.min(dpr, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.45;
-  renderer.shadowMap.enabled = hq;
+  renderer.toneMappingExposure = 1.2;
+  renderer.shadowMap.enabled = !lowPower;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // the shaft never moves while the camera orbits: the shadow map is redrawn only when the layout changes
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  await nextFrame();
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(BG);
   scene.fog = new THREE.Fog(BG, 3, 9);
   const pmrem = new THREE.PMREMGenerator(renderer);
+  cleanup.push(() => pmrem.dispose());
   const envTex = optional('studio environment', () => {
     const studio = studioEnvironment();
-    const tex = pmrem.fromScene(studio.env, 0.03).texture;
+    const tex = pmrem.fromScene(studio.env, 0.03, 0.1, 100, { size: lowPower ? 64 : 256 }).texture;
     studio.dispose();
     return tex;
   });
   scene.environment = envTex;
   scene.environmentIntensity = 0.85;
+  await nextFrame();
 
   const camera = new THREE.PerspectiveCamera(28, 1, 0.02, 40);
   const DEFAULT_DIR = new THREE.Vector3(-0.3, 0.27, 1).normalize();
@@ -989,8 +1026,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   // lights: soft key with shadow (self-shadowing of the joints), cool rim from behind, warm low fill
   const key = new THREE.DirectionalLight(0xffffff, 1.9);
   key.position.set(0.8, 3.2, 1.6);
-  key.castShadow = hq;
-  key.shadow.mapSize.set(lowPower ? 1024 : 2048, lowPower ? 1024 : 2048);
+  key.castShadow = !lowPower;
+  key.shadow.mapSize.set(1024, 1024);
   Object.assign(key.shadow.camera, { left: -1.7, right: 1.7, top: 1.1, bottom: -1.1, near: 0.5, far: 7 });
   key.shadow.radius = 4;
   key.shadow.bias = -0.0003;
@@ -1002,32 +1039,57 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   const warm = new THREE.DirectionalLight(0xffb48a, 0.3);
   warm.position.set(2.5, 0.3, -1.5);
   scene.add(warm);
+  // soft fill from the camera side so the joint cavities do not drop to black
+  const fill = new THREE.DirectionalLight(0xffffff, 0.55);
+  fill.position.set(-0.6, 0.35, 2.2);
+  scene.add(fill);
   scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x08080a, envTex ? 0.2 : 0.6));
 
-  // floor: faint mirror under a translucent matte layer, with a blurred contact shadow straight under the shaft
-  const FLOOR_Y = -0.165;
-  const reflector = lowPower
-    ? null
-    : optional('floor reflection', () => {
-        const rw = Math.round((canvas.clientWidth || 800) * 0.5);
-        const rh = Math.round((canvas.clientHeight || 500) * 0.5);
-        const r = new Reflector(new THREE.PlaneGeometry(14, 14), { color: 0x8a8a8a, textureWidth: rw, textureHeight: rh, clipBias: 0.003 });
-        r.rotation.x = -Math.PI / 2;
-        r.position.y = FLOOR_Y - 0.0008;
-        scene.add(r);
-        return r;
-      });
-  const floorMat = new THREE.MeshStandardMaterial({ color: BG, roughness: 0.92, metalness: 0, transparent: !!reflector, opacity: reflector ? 0.9 : 1 });
+  // floor: unlit and not tone mapped, so it reads as the studio backdrop; the shaft is grounded by a blurred contact
+  // shadow (a planar mirror was dropped: it re-rendered the whole scene every frame for a faint effect)
+  const FLOOR_Y = -0.092;
+  const floorMat = new THREE.MeshBasicMaterial({ color: BG, toneMapped: false });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = FLOOR_Y;
   scene.add(floor);
 
-  let contact = optional('contact shadow', () => contactShadow(renderer, scene, FLOOR_Y, lowPower ? 512 : 1024, [floor, reflector]));
+  let contact: ReturnType<typeof contactShadow> | null = lowPower ? null : optional('contact shadow', () => contactShadow(renderer, scene, FLOOR_Y, 1024, [floor]));
+  // phones: a static soft blob under the shaft instead of the rendered contact shadow
+  const blob = contact
+    ? null
+    : optional('blob shadow', () => {
+        const tex = canvasTexture(256, 64, (c) => {
+          const g = c.createRadialGradient(128, 32, 0, 128, 32, 128);
+          g.addColorStop(0, 'rgba(0,0,0,0.75)');
+          g.addColorStop(0.55, 'rgba(0,0,0,0.35)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          c.fillStyle = g;
+          c.fillRect(0, 0, 256, 64);
+        });
+        tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.22), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
+        m.rotation.x = -Math.PI / 2;
+        m.position.y = FLOOR_Y + 0.0006;
+        m.renderOrder = 1;
+        scene.add(m);
+        return m;
+      });
 
   const M = makeMaterials();
   const shaft = new THREE.Group();
   scene.add(shaft);
+  // hidden samples of every real-part material, so compileAsync builds their shaders before the GLBs arrive
+  const warmGeo = new THREE.BoxGeometry(0.001, 0.001, 0.001);
+  const warmup = new THREE.Group();
+  warmup.visible = false;
+  for (const mat of [M.paint, M.weld, M.machined, M.faced, M.cup, M.oxide, M.zinc, M.zincDark, M.bronze, M.seal, M.rubberDisc, M.anodized, M.billetBare, M.rubber, M.pu85, M.pu95, M.accent]) {
+    const w = new THREE.Mesh(warmGeo, mat);
+    w.castShadow = w.receiveShadow = true;
+    warmup.add(w);
+  }
+  scene.add(warmup);
+  await nextFrame();
 
   // ctrl/cmd + wheel zooms; plain wheel keeps scrolling the page
   const onWheel = (e: WheelEvent) => {
@@ -1058,8 +1120,9 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   controls.addEventListener('start', () => {
     userMoved = true;
     camGoal = null;
+    requestRender();
   });
-  controls.addEventListener('change', () => (dirty = true));
+  controls.addEventListener('change', () => requestRender());
 
   const tubes: THREE.Mesh[] = [];
   const beads: THREE.Mesh[] = [];
@@ -1078,10 +1141,9 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   const lib = new PartLibrary(opts.base, M, () => {
     if (cfg) {
       rebuildParts(cfg, true);
-      goal = computeLayout(cfg);
-      if (opts.reducedMotion || !cur) cur = cloneLayout(goal);
+      setGoal(cfg);
       applyLayout();
-      dirty = true;
+      requestRender();
     }
   });
 
@@ -1217,27 +1279,52 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     };
   }
 
+  const LAYOUT_SCALARS = ['L', 'R', 'frontLen', 'rearLen', 'frontR', 'rearR'] as const;
+  const LAYOUT_ARRAYS = ['splits', 'spans', 'joints', 'cR1', 'cR2'] as const;
   const cloneLayout = (l: Layout): Layout => ({ ...l, splits: l.splits.slice(), spans: l.spans.slice(), joints: l.joints.slice(), cR1: l.cR1.slice(), cR2: l.cR2.slice() });
 
-  const lerpArr = (a: number[], b: number[], k: number) => (a.length === b.length ? a.map((v, i) => v + (b[i] - v) * k) : b.slice());
+  let settled = false;
 
+  /** Eases the current layout toward the goal in place (no allocations per frame); false once settled. */
   function stepLayout(k: number): boolean {
-    if (!cur || !goal) return false;
+    if (!cur || !goal || settled) return false;
     const g = goal;
     let moving = false;
-    const next = { ...cur } as Layout;
-    for (const key of ['L', 'R', 'frontLen', 'rearLen', 'frontR', 'rearR'] as const) {
+    for (let i = 0; i < LAYOUT_SCALARS.length; i++) {
+      const key = LAYOUT_SCALARS[i];
       const d = g[key] - cur[key];
-      next[key] = Math.abs(d) < 1e-5 ? g[key] : cur[key] + d * k;
-      if (next[key] !== g[key]) moving = true;
+      if (Math.abs(d) < 1e-5) cur[key] = g[key];
+      else {
+        cur[key] += d * k;
+        moving = true;
+      }
     }
-    for (const key of ['splits', 'spans', 'joints', 'cR1', 'cR2'] as const) {
-      const arr = lerpArr(cur[key], g[key], k).map((v, i) => (Math.abs(g[key][i] - v) < 1e-5 ? g[key][i] : v));
-      if (arr.some((v, i) => v !== g[key][i])) moving = true;
-      next[key] = arr;
+    for (let j = 0; j < LAYOUT_ARRAYS.length; j++) {
+      const key = LAYOUT_ARRAYS[j];
+      const a = cur[key];
+      const b = g[key];
+      if (a.length !== b.length) {
+        cur[key] = b.slice();
+        moving = true;
+        continue;
+      }
+      for (let i = 0; i < a.length; i++) {
+        const d = b[i] - a[i];
+        if (Math.abs(d) < 1e-5) a[i] = b[i];
+        else {
+          a[i] += d * k;
+          moving = true;
+        }
+      }
     }
-    cur = next;
+    if (!moving) settled = true;
     return moving;
+  }
+
+  function setGoal(n: NormalizedShaft) {
+    goal = computeLayout(n);
+    settled = false;
+    if (!cur || opts.reducedMotion) cur = cloneLayout(goal);
   }
 
   function applyLayout() {
@@ -1291,7 +1378,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       b.position.x = x;
       b.scale.x = mirror ? -1 : 1;
     };
-    M.ripple.repeat.set(Math.max(8, Math.round((2 * Math.PI * cur.R) / 0.0064)), 1);
+    M.ripple.repeat.set(Math.max(8, Math.round((2 * Math.PI * cur.R) / 0.0096)), 1);
     let longest = 0;
     runs.forEach(([a, b, rA, rB], i) => {
       const len = Math.max(b - a, 0.03);
@@ -1305,6 +1392,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       if (len > runs[longest][1] - runs[longest][0]) longest = i;
     });
     contact?.setLength(cur.L);
+    renderer.shadowMap.needsUpdate = true;
+    if (blob) blob.scale.x = cur.L + 0.25;
     // workshop sticker on the longest tube
     const [a, b] = runs[longest];
     const len = b - a;
@@ -1362,7 +1451,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       controls.target.copy(tgt);
       camGoal = null;
     } else camGoal = { pos, tgt };
-    dirty = true;
+    requestRender();
   }
 
   function applyViewOffset() {
@@ -1379,9 +1468,10 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     applyViewOffset();
-    if (reflector) reflector.getRenderTarget().setSize(Math.round(w * 0.5 * renderer.getPixelRatio()), Math.round(h * 0.5 * renderer.getPixelRatio()));
     if (!userMoved) frame(false);
-    dirty = true;
+    // setSize clears the canvas: draw right away so a resize never shows an empty frame
+    if (compiled && running && cfg) renderFrame();
+    requestRender();
   }
 
   /* ---------- hotspots ---------- */
@@ -1418,41 +1508,72 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     if (!opts.labels || !cur || !front || !rear) return;
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    const anchors: [string, number, number][] = [
-      ['front', front.obj.position.x - cur.frontLen * 0.5, 0.05],
-      ['rear', rear.obj.position.x + cur.rearLen * 0.5, 0.05],
-    ];
-    centers.forEach((_, i) => anchors.push([`c${i}`, -cur!.L / 2 + (cur!.splits[i] ?? 0) - 0.04, 0.09]));
-    for (const [id, x, y] of anchors) {
-      const el = hot.get(id);
-      if (!el) continue;
+    const put = (el: HTMLElement | undefined, x: number, y: number) => {
+      if (!el) return;
       v3.set(x, y, 0).applyMatrix4(shaft.matrixWorld).project(camera);
-      const sx = (v3.x * 0.5 + 0.5) * w;
-      const sy = (-v3.y * 0.5 + 0.5) * h;
+      const sx = Math.round((v3.x * 0.5 + 0.5) * w);
+      const sy = Math.round((-v3.y * 0.5 + 0.5) * h);
       const visible = labelsOn && v3.z < 1 && sx > 8 && sx < w - 8 && sy > 8 && sy < h - 8;
+      const key = visible ? sx * 100000 + sy : -1;
+      if (el.dataset.k === String(key)) return;
+      el.dataset.k = String(key);
       el.style.opacity = visible ? '1' : '0';
-      el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
-    }
+      el.style.transform = `translate(${sx}px, ${sy}px)`;
+    };
+    put(hot.get('front'), front.obj.position.x - cur.frontLen * 0.5, 0.05);
+    put(hot.get('rear'), rear.obj.position.x + cur.rearLen * 0.5, 0.05);
+    for (let i = 0; i < centers.length; i++) put(hot.get(i === 0 ? 'c0' : 'c1'), -cur.L / 2 + (cur.splits[i] ?? 0) - 0.04, 0.09);
   }
 
   /* ---------- loop ---------- */
 
+  // Render on demand: a frame is scheduled only when something changed, and the loop keeps going only while the
+  // layout animates, the camera eases, the user orbits (damping) or the idle spin is on.
   let raf = 0;
-  let last = performance.now();
+  let last = 0;
   let running = false;
-  const tick = (now: number) => {
+  let scheduled = false;
+  let compiled = false;
+  let compiling = false;
+  let firstResolve: () => void = () => {};
+  const firstFramePromise = new Promise<void>((r) => (firstResolve = r));
+  function schedule() {
+    if (!running || scheduled || disposed) return;
+    scheduled = true;
     raf = requestAnimationFrame(tick);
-    const dt = Math.min((now - last) / 1000, 0.05);
+  }
+  function requestRender() {
+    dirty = true;
+    schedule();
+  }
+  function tick(now: number) {
+    scheduled = false;
+    if (!compiled) {
+      // build every shader off the critical path (KHR_parallel_shader_compile when available), then draw
+      if (!compiling) {
+        compiling = true;
+        renderer
+          .compileAsync(scene, camera)
+          .catch((e) => console.error('3D stage: shader warm-up failed', e))
+          .finally(() => {
+            compiled = true;
+            requestRender();
+          });
+      }
+      return;
+    }
+    const dt = last ? Math.min((now - last) / 1000, 0.05) : 1 / 60;
     last = now;
     const k = opts.reducedMotion ? 1 : 1 - Math.exp(-dt / 0.07);
-    let changed = stepLayout(k);
-    if (changed) applyLayout();
-    for (const s of [front, rear, ...centers]) {
-      if (!s || s.pop >= 1) continue;
-      s.pop = Math.min(1, s.pop + dt / 0.28);
-      const e = 0.82 + 0.18 * (1 - Math.pow(1 - s.pop, 3));
-      s.obj.scale.set(s.baseScale.x * e, s.baseScale.y * e, s.baseScale.z * e);
+    const moving = stepLayout(k);
+    if (moving) applyLayout();
+    let changed = moving;
+    let popping = popSlot(front, dt);
+    if (popSlot(rear, dt)) popping = true;
+    for (let i = 0; i < centers.length; i++) if (popSlot(centers[i], dt)) popping = true;
+    if (popping) {
       changed = true;
+      renderer.shadowMap.needsUpdate = true;
     }
     if (camGoal) {
       camera.position.lerp(camGoal.pos, k);
@@ -1460,30 +1581,43 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       if (camera.position.distanceTo(camGoal.pos) < 1e-4) camGoal = null;
       changed = true;
     }
-    if (controls.update(dt)) changed = true;
-    if (changed || dirty) {
-      if (contact?.dirty) {
-        try {
-          contact.render();
-        } catch (e) {
-          console.error('3D stage: contact shadow disabled', e);
-          optional('contact shadow cleanup', () => contact?.dispose());
-          contact = null;
-        }
+    const orbiting = controls.update(dt);
+    if (orbiting) changed = true;
+    if (changed || dirty) renderFrame();
+    if (moving || popping || camGoal || orbiting || spin) schedule();
+    else last = 0;
+  }
+  function popSlot(s: Slot | null, dt: number) {
+    if (!s || s.pop >= 1) return false;
+    s.pop = Math.min(1, s.pop + dt / 0.28);
+    const e = 0.82 + 0.18 * (1 - Math.pow(1 - s.pop, 3));
+    s.obj.scale.set(s.baseScale.x * e, s.baseScale.y * e, s.baseScale.z * e);
+    return true;
+  }
+  function renderFrame() {
+    if (contact?.dirty) {
+      try {
+        contact.render();
+      } catch (e) {
+        console.error('3D stage: contact shadow disabled', e);
+        optional('contact shadow cleanup', () => contact?.dispose());
+        contact = null;
       }
-      renderer.render(scene, camera);
-      placeHotspots();
-      dirty = false;
     }
-  };
+    renderer.render(scene, camera);
+    placeHotspots();
+    dirty = false;
+    firstResolve();
+  }
   const start = () => {
     if (running || disposed) return;
     running = true;
-    last = performance.now();
-    raf = requestAnimationFrame(tick);
+    last = 0;
+    requestRender();
   };
   const stop = () => {
     running = false;
+    scheduled = false;
     cancelAnimationFrame(raf);
   };
 
@@ -1521,28 +1655,27 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
         label.visible = !!tex && label.visible;
       }
       rebuildParts(n);
-      goal = computeLayout(n);
-      if (!cur || opts.reducedMotion) cur = cloneLayout(goal);
+      setGoal(n);
       applyLayout();
       hotspotText(n);
       if (firstCfg) frame(true);
       else if (lengthChanged && !userMoved) frame(false);
-      dirty = true;
+      requestRender();
     },
     setSpin(on) {
       spin = on && !opts.reducedMotion;
       controls.autoRotate = spin;
-      dirty = true;
+      requestRender();
     },
     setLabels(on) {
       labelsOn = on;
-      dirty = true;
+      requestRender();
     },
     setBottomInset(f) {
       bottomInset = Math.max(0, Math.min(0.5, f));
       applyViewOffset();
       if (!userMoved) frame(false);
-      dirty = true;
+      requestRender();
     },
     zoom(factor) {
       const off = camera.position.clone().sub(controls.target);
@@ -1551,12 +1684,13 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       const pos = controls.target.clone().add(off.setLength(d));
       if (opts.reducedMotion) camera.position.copy(pos);
       else camGoal = { pos, tgt: controls.target.clone() };
-      dirty = true;
+      requestRender();
     },
     resetView() {
       userMoved = false;
       frame(true);
     },
+    firstFrame: () => firstFramePromise,
     dispose() {
       disposed = true;
       stop();
@@ -1571,8 +1705,13 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
         if (m.isMesh) m.geometry?.dispose();
       });
       for (const v of Object.values(M)) if (v && typeof (v as THREE.Material | THREE.Texture).dispose === 'function') (v as THREE.Material).dispose();
-      reflector?.dispose();
       contact?.dispose();
+      if (blob) {
+        const bm = blob.material as THREE.MeshBasicMaterial;
+        bm.map?.dispose();
+        bm.dispose();
+      }
+      floorMat.dispose();
       if (import.meta.env?.DEV) delete (window as Window & { __cfgScene?: unknown }).__cfgScene;
       envTex?.dispose();
       pmrem.dispose();
@@ -1588,9 +1727,50 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
         camera.position.set(...pos);
         controls.target.set(...tgt);
         controls.update();
-        dirty = true;
+        requestRender();
       },
       layout: () => cur && cloneLayout(cur),
+      /** Orbits the camera once around the shaft, one step per frame; frame deltas and render cost (with gl.finish). */
+      bench(frames = 120) {
+        return new Promise((resolve) => {
+          const gl = renderer.getContext();
+          const deltas: number[] = [];
+          const cost: number[] = [];
+          let lastT = 0;
+          let i = 0;
+          const tgt = controls.target;
+          const rr = Math.hypot(camera.position.x - tgt.x, camera.position.z - tgt.z);
+          let a = Math.atan2(camera.position.z - tgt.z, camera.position.x - tgt.x);
+          const stats = (xs: number[]) => {
+            const s = xs.slice().sort((p, q) => p - q);
+            return { avg: +(s.reduce((p, q) => p + q, 0) / s.length).toFixed(2), p95: +s[Math.floor(s.length * 0.95)].toFixed(2), max: +s[s.length - 1].toFixed(2) };
+          };
+          const step = (t: number) => {
+            if (lastT) deltas.push(t - lastT);
+            lastT = t;
+            a += (Math.PI * 2) / frames;
+            camera.position.set(tgt.x + Math.cos(a) * rr, camera.position.y, tgt.z + Math.sin(a) * rr);
+            camera.lookAt(tgt);
+            const c0 = performance.now();
+            renderFrame();
+            gl.finish();
+            cost.push(performance.now() - c0);
+            if (++i < frames) requestAnimationFrame(step);
+            else resolve({ frameDelta: stats(deltas), renderCost: stats(cost), size: [canvas.width, canvas.height], dpr: renderer.getPixelRatio() });
+          };
+          requestAnimationFrame(step);
+        });
+      },
+      info: () => ({
+        ...renderer.info.render,
+        programs: renderer.info.programs?.length,
+        cam: camera.position.toArray(),
+        size: [canvas.width, canvas.height],
+        running,
+        compiled,
+        onScreen,
+        meshes: shaft.children.length,
+      }),
     };
   }
   start();

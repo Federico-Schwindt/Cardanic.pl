@@ -7,3 +7,22 @@
 5. `node tools/encode-hero.mjs` writes the web frame sequences + poster into `site/public/hero/`.
 
 Label texture: `blender/assets/tex/label.png` (generated, Bahnschrift).
+
+# Configurator parts (real driveshaft hardware for /custom)
+
+`site/public/models/parts/*.glb` are generated from Federico's UDS parametric pipeline (`blender/uds/pipeline/`):
+forged yokes, crosses, flex disc, CV race and the billet carrier housing are SDF meshes, the rest are turned profiles.
+
+    python blender/export_config_parts.py                 # all parts
+    python blender/export_config_parts.py --only cv_end   # one part (comma list)
+    python blender/export_config_parts.py --no-preview    # skip the Eevee previews
+
+Needs the system Python with numpy + scikit-image, Blender 5.3 at `D:\Blender\blender.exe` and Node (the last step runs
+`npx -y gltfpack -cc -kn -km -ke -vn 10`, meshopt; Draco/KTX2 are not supported by the viewer). Previews of every part go
+to `blender/renders/config_parts/`, intermediate GLBs and the build log to `blender/uds/out/config_parts/`.
+
+Parts: `flex_end`, `ujoint_end_flange` (round 4 bolt), `ujoint_end_flange6`, `ujoint_end_flange_lobed`, `ujoint_end_slip`,
+`ujoint_end_weld` (loose outboard caps), `double_cardan` (CV head with round flange), `cv_end`, `center_bearing`.
+Contract (see the header of `site/src/components/configurator/scene.ts`): metres, axis +X, origin at the tube weld, end
+parts run toward -X, the centre bearing runs +X over `length_mm`; joints are authored as a Spicer 1350 and the viewer
+scales them per series. The root node carries `weld_r_mm` (tube radius at the weld).
