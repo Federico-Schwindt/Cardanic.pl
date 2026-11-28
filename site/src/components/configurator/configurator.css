@@ -1,5 +1,51 @@
 /* Configurator-only styles. Tokens come from the global @theme (CSS variables). */
 
+/* Secondary text in the configurator meets 4.5:1 on every panel shade (ink-2 to ink-4). */
+.cfg-root {
+  --color-dim: #8e8e88;
+  --cfg-hdr: 4rem;
+  --cfg-stage-h: 176px;
+  --cfg-peek: 52px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'stage' 'nav' 'body' 'bar';
+}
+/* sentence case for labels inside the configurator; inputs get a 3:1 boundary */
+.cfg-root .field-label,
+.cfg-root .field > label,
+.cfg-root .hud-label {
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
+.cfg-root .field-label,
+.cfg-root .field > label {
+  font-size: 0.82rem;
+}
+.cfg-root .hud-label {
+  font-size: 0.74rem;
+}
+.cfg-root .input {
+  border-color: rgb(236 236 232 / 0.4);
+}
+.cfg-root .input:hover {
+  border-color: rgb(236 236 232 / 0.6);
+}
+.cfg-root .input:focus {
+  border-color: var(--color-signal);
+}
+/* sections land below the sticky header, folded preview and step bar when scrolled to */
+.cfg-root [id^='cfg-sec-'],
+.cfg-root #cfg-f-length,
+.cfg-root #cfg-quote {
+  scroll-margin-top: calc(var(--cfg-hdr) + var(--cfg-peek) + 68px);
+}
+@media (min-width: 768px) {
+  .cfg-root {
+    --cfg-hdr: 72px;
+    --cfg-stage-h: 260px;
+  }
+}
+
 .cfg-stage-bg {
   background:
     radial-gradient(70% 60% at 50% 42%, rgb(255 255 255 / 0.045), transparent 70%),
@@ -7,56 +53,153 @@
     #0c0c0e;
 }
 
-.cfg-panel {
-  scroll-margin-top: calc(4rem + 40vh);
+/* Phones and tablets: a compact sticky preview. Collapsing only moves its sticky offset (no layout shift):
+   the stage slides up under the header and leaves a slim bar with a "Show 3D" button. */
+.cfg-stage-wrap {
+  grid-area: stage;
+  position: sticky;
+  top: var(--cfg-hdr);
+  height: var(--cfg-stage-h);
 }
-@media (min-width: 1024px) {
-  .cfg-panel {
-    scroll-margin-top: 72px;
+.cfg-nav {
+  grid-area: nav;
+  position: sticky;
+  top: calc(var(--cfg-hdr) + var(--cfg-stage-h));
+}
+.cfg-root[data-collapsed] .cfg-stage-wrap {
+  top: calc(var(--cfg-hdr) - var(--cfg-stage-h) + var(--cfg-peek));
+}
+.cfg-root[data-collapsed] .cfg-nav {
+  top: calc(var(--cfg-hdr) + var(--cfg-peek));
+}
+.cfg-peek {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: var(--cfg-peek);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s, visibility 0.2s;
+}
+.cfg-root[data-collapsed] .cfg-peek {
+  opacity: 1;
+  visibility: visible;
+}
+.cfg-body {
+  grid-area: body;
+}
+/* the action bar sticks to the bottom of the screen but stays inside the configurator (never over the footer) */
+.cfg-barwrap {
+  grid-area: bar;
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cfg-stage-wrap,
+  .cfg-nav {
+    transition: top 0.32s var(--ease-out-expo);
   }
 }
 
-/* range: thin track, filled up to the value (--p), square chamfered thumb */
+/* Desktop: stage on the left, steps on the right; both fit between the header and the bottom of the first screen. */
+@media (min-width: 1024px) {
+  .cfg-root {
+    height: max(560px, calc(100dvh - var(--cfg-top, 161px)));
+    grid-template-columns: minmax(0, 1.5fr) minmax(430px, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'stage nav'
+      'stage body'
+      'stage bar';
+  }
+  :root[data-demo-hidden] .cfg-root {
+    height: max(560px, calc(100dvh - var(--cfg-top, 133px)));
+  }
+  .cfg-stage-wrap,
+  .cfg-root[data-collapsed] .cfg-stage-wrap {
+    position: relative;
+    top: auto;
+    height: auto;
+    grid-row: 1 / -1;
+  }
+  .cfg-nav,
+  .cfg-root[data-collapsed] .cfg-nav {
+    position: relative;
+    top: auto;
+  }
+  .cfg-body {
+    position: relative;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(236 236 232 / 0.18) transparent;
+  }
+  .cfg-barwrap {
+    grid-area: bar;
+    position: relative;
+    z-index: 5;
+  }
+  .cfg-peek {
+    display: none;
+  }
+  .cfg-root [id^='cfg-sec-'],
+  .cfg-root #cfg-f-length,
+  .cfg-root #cfg-quote {
+    scroll-margin-top: 12px;
+  }
+}
+
+/* Native radios and checkboxes inside option cards and segmented controls: visible keyboard focus. */
+.cfg-card:has(input:focus-visible),
+.cfg-opt:has(input:focus-visible) {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 2px;
+}
+
+/* range: 44 px hit area, thin track filled up to the value (--p), square thumb */
 .cfg-range {
   -webkit-appearance: none;
   appearance: none;
-  height: 22px;
+  height: 44px;
   background: transparent;
   cursor: pointer;
+  touch-action: pan-y;
 }
 .cfg-range::-webkit-slider-runnable-track {
-  height: 3px;
-  background: linear-gradient(to right, var(--color-signal) 0 var(--p, 0%), rgb(236 236 232 / 0.14) var(--p, 0%) 100%);
+  height: 4px;
+  background: linear-gradient(to right, var(--color-signal) 0 var(--p, 0%), rgb(236 236 232 / 0.16) var(--p, 0%) 100%);
 }
 .cfg-range::-moz-range-track {
-  height: 3px;
-  background: rgb(236 236 232 / 0.14);
+  height: 4px;
+  background: rgb(236 236 232 / 0.16);
 }
 .cfg-range::-moz-range-progress {
-  height: 3px;
+  height: 4px;
   background: var(--color-signal);
 }
 .cfg-range::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
-  margin-top: -6.5px;
+  width: 22px;
+  height: 22px;
+  margin-top: -9px;
   border-radius: 2px;
   background: var(--color-bone);
-  border: 3px solid var(--color-ink);
+  border: 4px solid var(--color-ink);
   box-shadow: 0 0 0 1px var(--color-signal);
   transition: transform 0.15s;
 }
 .cfg-range::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 2px;
   background: var(--color-bone);
-  border: 3px solid var(--color-ink);
+  border: 4px solid var(--color-ink);
   box-shadow: 0 0 0 1px var(--color-signal);
 }
 .cfg-range:active::-webkit-slider-thumb {
-  transform: scale(1.15);
+  transform: scale(1.12);
 }
 .cfg-range:focus-visible {
   outline: none;
@@ -64,9 +207,20 @@
 .cfg-range:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 2px var(--color-signal), 0 0 0 5px rgb(255 91 20 / 0.25);
 }
+.cfg-range:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 2px var(--color-signal), 0 0 0 5px rgb(255 91 20 / 0.25);
+}
 .cfg-range-unset::-webkit-slider-thumb {
   background: var(--color-dim);
   box-shadow: 0 0 0 1px var(--color-line-strong);
+}
+
+.cfg-details > summary::-webkit-details-marker {
+  display: none;
+}
+.cfg-details > summary:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: -2px;
 }
 
 /* hotspot labels positioned by the 3D scene */
@@ -118,14 +272,6 @@
   }
 }
 
-/* step tab rail */
-.cfg-tabs {
-  scrollbar-width: none;
-}
-.cfg-tabs::-webkit-scrollbar {
-  display: none;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .cfg-step-in {
     animation: cfg-step-in 0.42s var(--ease-out-expo) both;
@@ -136,7 +282,7 @@
   .cfg-bar {
     transition: width 0.45s var(--ease-out-expo), background-color 0.3s;
   }
-  .cfg-card:not(:disabled):active {
+  .cfg-card:active {
     transform: translateY(1px);
   }
   .cfg-shimmer {

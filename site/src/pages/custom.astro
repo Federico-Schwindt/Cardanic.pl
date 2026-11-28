@@ -2,23 +2,25 @@
 import Base from '../layouts/Base.astro';
 import Configurator from '../components/configurator/Configurator.tsx';
 import { getCatalog } from '../lib/catalog.ts';
+import { CONTACT } from '../lib/url.ts';
 
-const { settings } = await getCatalog();
+const { settings, vehicles, products } = await getCatalog();
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+// Compact lookup data for the car / OE search: catalog vehicles and the driveshafts that fit them.
+const carList = vehicles.map(({ slug, make, model, generation, years, drivetrain }) => ({ slug, make, model, generation, years, drivetrain }));
+const shafts = products
+  .filter((p) => p.category === 'driveshaft' && p.fitments.length)
+  .map((p) => ({ slug: p.slug, name: p.name, pieces: p.pieces, oe: p.oe_numbers, fit: p.fitments }));
 ---
 
 <Base
   title="Custom driveshaft configurator"
-  description="Configure a custom one-, two- or three-piece driveshaft in 3D: length and split, tube, joints, end fittings, center supports, slip, finish and balancing. Live price, lead time and critical speed check."
+  description="Configure a custom one-, two- or three-piece driveshaft in 3D: find your car, enter the length, choose the hardware and review. Live price, lead time and critical speed check."
+  waFloat={false}
 >
-  <section class="wrap flex flex-wrap items-end justify-between gap-x-10 gap-y-4 pb-7 pt-10 md:pt-12">
-    <div>
-      <p class="hud-label">Custom driveshaft configurator</p>
-      <h1 class="display mt-3 text-[clamp(2rem,4.2vw,3.4rem)]">Build it to measure</h1>
-    </div>
-    <p class="max-w-[52ch] text-[0.95rem] text-mute">
-      Eight steps from vehicle to review. The 3D model, price, lead time and critical speed update with every choice, and engineering checks the spec before we cut tube.
-    </p>
+  <section class="wrap flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1 py-3 lg:h-[60px] lg:flex-nowrap lg:items-center lg:py-0">
+    <h1 class="display-md text-[1.15rem] sm:text-[1.35rem] lg:text-[1.5rem]">Custom driveshaft configurator</h1>
+    <p class="hidden text-[0.86rem] text-mute sm:block">Four steps, live price and lead time. Engineering checks every spec before we cut tube.</p>
   </section>
-  <Configurator client:load pricing={settings.pricing} base={base} />
+  <Configurator client:load pricing={settings.pricing} base={base} vehicles={carList} products={shafts} contact={{ whatsapp: CONTACT.whatsapp, phone: CONTACT.phone, email: CONTACT.email }} />
 </Base>

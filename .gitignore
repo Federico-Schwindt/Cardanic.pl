@@ -40,3 +40,6 @@ tools/codex-img/log-*.txt
 tools/cfg-shots/
 tools/codex-img/.*/
 tools/cutout/.*/
+tools/cfg-audit/*.jpg
+tools/cfg-audit/*.png
+tools/cfg-audit/*.log

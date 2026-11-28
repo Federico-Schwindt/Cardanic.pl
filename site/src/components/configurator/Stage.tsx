@@ -5,6 +5,12 @@ import type { ShaftScene } from './scene.ts';
 
 /** idle: phones wait for a tap (or the first configurator interaction) before loading three.js. */
 type Status = 'idle' | 'poster' | 'loading' | 'ready' | 'failed';
+type View = 'all' | 'front' | 'center' | 'rear';
+/** Camera presets the scene may provide; optional so the stage works with and without them. */
+type SceneWithViews = ShaftScene & { focus?: (target: View) => void; fitAll?: () => void };
+
+/** Height of the view button row at the bottom of the stage, px; the shaft is framed above it. */
+const CHIP_ROW = 60;
 
 /** Lightweight SVG silhouette shown before three.js loads (and as the fallback without WebGL). */
 function Poster({ n, loading }: { n: NormalizedShaft; loading: boolean }) {
@@ -46,19 +52,31 @@ function Poster({ n, loading }: { n: NormalizedShaft; loading: boolean }) {
   );
 }
 
-export default function Stage({ n, base, bottomInset, onShare }: { n: NormalizedShaft; base: string; bottomInset: number; onShare: () => void }) {
+export default function Stage({ n, base, onShare, compact = false }: { n: NormalizedShaft; base: string; onShare: () => void; compact?: boolean }) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
-  const sceneRef = useRef<ShaftScene | null>(null);
+  const sceneRef = useRef<SceneWithViews | null>(null);
   const nRef = useRef(n);
   nRef.current = n;
-  const insetRef = useRef(bottomInset);
-  insetRef.current = bottomInset;
+  const [inset, setInset] = useState(0.12);
+  const insetRef = useRef(inset);
+  insetRef.current = inset;
   const [status, setStatus] = useState<Status>('poster');
   const [spin, setSpin] = useState(false);
   const [labels, setLabels] = useState(true);
   const [reduced, setReduced] = useState(false);
+  const [view, setView] = useState<View>('all');
   const startRef = useRef<() => void>(() => {});
+
+  // frame the shaft above the view buttons
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => el.clientHeight && setInset(Math.min(0.4, CHIP_ROW / el.clientHeight)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     const rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -101,11 +119,14 @@ export default function Stage({ n, base, bottomInset, onShare }: { n: Normalized
     };
     startRef.current = go;
 
-    // phones: start on the first real interaction with the configurator (or the "View in 3D" button)
+    // phones: start on request ("View in 3D", "Show 3D") or once the buyer changes the build with an option control;
+    // typing in the car search, moving between steps or opening Help never pulls in three.js
     const root = canvasRef.current?.closest('[data-cfg-root]') ?? null;
     const onInteract = (e: Event) => {
       const t = e.target as Element | null;
-      if (e.type === 'click' && !t?.closest?.('button, input, select, label, [role="radio"], [role="option"], [role="tab"]')) return;
+      if (e.type === 'click') {
+        if (!t?.closest?.('[data-cfg-3d]')) return;
+      } else if (!(t instanceof HTMLInputElement) || !['radio', 'checkbox', 'range'].includes(t.type)) return;
       go();
     };
     const detach = () => {
@@ -132,69 +153,118 @@ export default function Stage({ n, base, bottomInset, onShare }: { n: Normalized
     };
   }, []);
 
-  useEffect(() => {
-    sceneRef.current?.update(n);
-  }, [n]);
-  useEffect(() => sceneRef.current?.setBottomInset(bottomInset), [bottomInset, status]);
-  useEffect(() => sceneRef.current?.setSpin(spin), [spin, status]);
-  useEffect(() => sceneRef.current?.setLabels(labels), [labels, status]);
+  // A 3D error must never break the configurator: scene calls are isolated, so the form keeps working (and other
+  // effects in the same flush, such as focus moves, still run).
+  const safe = (what: string, fn: (s: SceneWithViews) => void) => {
+    const s = sceneRef.current;
+    if (!s) return;
+    try {
+      fn(s);
+    } catch (e) {
+      console.warn(`3D ${what} failed`, e);
+    }
+  };
+  useEffect(() => safe('update', (s) => s.update(n)), [n]);
+  useEffect(() => safe('inset', (s) => s.setBottomInset(inset)), [inset, status]);
+  useEffect(() => safe('spin', (s) => s.setSpin(spin)), [spin, status]);
+  useEffect(() => safe('labels', (s) => s.setLabels(labels)), [labels, status]);
 
-  const btn = 'grid h-9 w-9 place-items-center rounded-[2px] text-mute transition-colors hover:bg-bone/10 hover:text-bone disabled:opacity-30';
   const ready = status === 'ready';
+  const canFocus = ready && typeof sceneRef.current?.focus === 'function';
+  const multi = n.construction !== 'one_piece';
+  const views: View[] = canFocus ? (multi ? ['all', 'front', 'center', 'rear'] : ['all', 'front', 'rear']) : ['all'];
+  const showView = (v: View) => {
+    setView(v);
+    safe('view', (s) => {
+      if (v !== 'all') s.focus?.(v);
+      else if (s.fitAll) s.fitAll();
+      else if (s.focus) s.focus('all');
+      else s.resetView();
+    });
+  };
+  useEffect(() => {
+    if (view === 'center' && !multi) setView('all');
+  }, [multi]);
+
+  const btn = 'grid h-11 w-11 place-items-center rounded-[2px] text-mute transition-colors hover:bg-bone/10 hover:text-bone disabled:opacity-30';
   const pieces = LABELS.construction[n.construction];
 
   return (
-    <div class="cfg-stage-bg absolute inset-0 overflow-hidden">
+    <div ref={rootRef} class="cfg-stage-bg absolute inset-0 overflow-hidden">
       <canvas ref={canvasRef} class={`absolute inset-0 h-full w-full transition-opacity duration-700 ${ready ? 'opacity-100' : 'opacity-0'}`} aria-label="Interactive 3D model of the configured driveshaft. Drag to orbit." role="img" />
       {!ready && <Poster n={n} loading={status === 'loading' || status === 'poster'} />}
       {status === 'idle' && (
-        <div class="absolute inset-0 grid place-items-center" style={{ paddingBottom: `${(bottomInset * 100).toFixed(1)}%` }}>
-          <button type="button" class="btn btn-primary h-11 gap-2 px-5 text-sm" onClick={() => startRef.current()}>
+        <div class="absolute inset-0 grid place-items-center pt-6">
+          <button type="button" data-cfg-3d class="btn btn-primary h-11 gap-2 px-5 text-sm" onClick={() => startRef.current()}>
             <Icon name="cube" size={18} />
             View in 3D
           </button>
         </div>
       )}
       <div ref={labelsRef} class={`pointer-events-none absolute inset-0 ${ready ? '' : 'hidden'}`} aria-hidden="true" />
+      <div class="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-[#0c0c0e] via-[#0c0c0e]/70 to-transparent md:h-24" aria-hidden="true" />
 
-      <div class="pointer-events-none absolute left-4 top-4 grid max-w-[calc(100%-12.5rem)] gap-1.5 sm:max-w-[calc(100%-18rem)] md:left-6 md:top-5">
+      <div class="pointer-events-none absolute left-4 top-3 grid max-w-[calc(100%-11rem)] gap-1 sm:max-w-[calc(100%-18rem)] md:left-6 md:top-5">
         <p class="hud-label flex items-center gap-2">
           <span class="h-1.5 w-1.5 rounded-full bg-signal" style={reduced ? undefined : { animation: 'pulse-dot 2.4s ease-in-out infinite' }} />
           Live model
         </p>
-        <p class="mono text-[0.72rem] text-bone/90 md:text-xs">
+        <p class="mono text-[0.72rem] leading-snug text-bone/90 md:text-xs">
           {pieces} · {n.lengthMm} mm · Ø{n.odMm}
           {n.material === 'carbon' ? '' : ` × ${n.wallMm}`} · {LABELS.material[n.material]}
         </p>
         {status === 'failed' && <p class="text-xs text-warn">3D preview unavailable on this device. All options still work.</p>}
-        {status === 'loading' && <p class="mono text-[0.68rem] text-dim">Loading 3D...</p>}
+        {status === 'loading' && <p class="mono text-[0.7rem] text-mute">Loading 3D</p>}
       </div>
 
-      <div class="glass absolute right-3 top-3 flex items-center gap-0.5 rounded-[2px] p-1 md:right-5 md:top-4">
+      <div class="glass absolute right-2 top-2 flex items-center gap-0.5 rounded-[2px] p-0.5 md:right-5 md:top-4">
         <button type="button" class={btn} disabled={!ready || reduced} onClick={() => setSpin(!spin)} aria-pressed={spin} aria-label={spin ? 'Stop idle spin' : 'Start idle spin'} title={spin ? 'Stop spin' : 'Idle spin'}>
-          <Icon name={spin ? 'pause' : 'play'} size={16} />
+          <Icon name={spin ? 'pause' : 'play'} size={18} />
         </button>
-        <button type="button" class={`${btn} ${labels ? 'text-bone' : ''}`} disabled={!ready} onClick={() => setLabels(!labels)} aria-pressed={labels} aria-label="Toggle part labels" title="Part labels">
-          <Icon name="tag" size={16} />
+        <button type="button" class={`${btn} hidden sm:grid ${labels ? 'text-bone' : ''}`} disabled={!ready} onClick={() => setLabels(!labels)} aria-pressed={labels} aria-label="Part labels" title="Part labels">
+          <Icon name="tag" size={18} />
         </button>
-        <button type="button" class={`${btn} hidden sm:grid`} disabled={!ready} onClick={() => sceneRef.current?.zoom(0.85)} aria-label="Zoom in" title="Zoom in (or Ctrl + scroll)">
-          <Icon name="plus" size={16} />
+        <button type="button" class={`${btn} hidden lg:grid`} disabled={!ready} onClick={() => sceneRef.current?.zoom(0.85)} aria-label="Zoom in" title="Zoom in (or Ctrl + scroll)">
+          <Icon name="plus" size={18} />
         </button>
-        <button type="button" class={`${btn} hidden sm:grid`} disabled={!ready} onClick={() => sceneRef.current?.zoom(1.18)} aria-label="Zoom out" title="Zoom out">
-          <Icon name="minus" size={16} />
+        <button type="button" class={`${btn} hidden lg:grid`} disabled={!ready} onClick={() => sceneRef.current?.zoom(1.18)} aria-label="Zoom out" title="Zoom out">
+          <Icon name="minus" size={18} />
         </button>
-        <button type="button" class={btn} disabled={!ready} onClick={() => sceneRef.current?.resetView()} aria-label="Reset view" title="Reset view">
-          <Icon name="arrows-clockwise" size={16} />
+        <button
+          type="button"
+          class={btn}
+          disabled={!ready}
+          onClick={() => {
+            setView('all');
+            sceneRef.current?.resetView();
+          }}
+          aria-label="Reset view"
+          title="Reset view"
+        >
+          <Icon name="arrows-clockwise" size={18} />
         </button>
         <span class="mx-0.5 h-5 w-px bg-line-strong" />
         <button type="button" class={btn} onClick={onShare} aria-label="Copy share link" title="Share this build">
-          <Icon name="share" size={16} />
+          <Icon name="share" size={18} />
         </button>
       </div>
-      {ready && (
-        <p class="pointer-events-none absolute right-5 hidden text-[0.68rem] text-dim lg:block" style={{ bottom: `calc(${(bottomInset * 100).toFixed(1)}% + 0.75rem)` }}>
-          Drag to orbit · Ctrl + scroll to zoom
-        </p>
+
+      {ready && !compact && views.length > 1 && (
+        <div role="group" aria-label="Camera view" class="glass absolute bottom-2 left-2 flex gap-0.5 rounded-[2px] p-0.5 md:bottom-4 md:left-5">
+          {views.map((v) => (
+            <button
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => showView(v)}
+              class={`h-11 min-w-11 rounded-[2px] px-3 text-[0.78rem] font-semibold transition-colors ${view === v ? 'bg-bone text-ink' : 'text-mute hover:bg-bone/10 hover:text-bone'}`}
+            >
+              {v === 'all' ? 'All' : v === 'front' ? 'Front' : v === 'center' ? 'Center' : 'Rear'}
+            </button>
+          ))}
+        </div>
+      )}
+      {ready && !compact && (
+        <p class="pointer-events-none absolute bottom-5 right-5 hidden text-[0.72rem] text-mute lg:block">Drag to orbit · Ctrl + scroll to zoom</p>
       )}
     </div>
   );

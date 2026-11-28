@@ -91,6 +91,39 @@ if not IN_BLENDER:
 
     sdfgen.PARTS['cv_housing'] = cv_housing
 
+    def flex_disc(X, Y, Z, p):
+        """Moulded guibo with six bushed seats and two through-windows in each span between seats."""
+        R, t, corner = p['R'], p['t'], p['corner']
+        rbc = R - corner
+        apothem = rbc * math.cos(math.pi / 6) + corner
+        outline = sdfgen.hexagon2(Z, Y, apothem - corner) - corner
+        edge = p.get('edge', 3.5)
+        axial = np.abs(X) - t / 2
+        a, b = outline + edge, axial + edge
+        shape = length2(np.maximum(a, 0), np.maximum(b, 0)) + np.minimum(np.maximum(a, b), 0) - edge
+
+        # Fold the face onto one 30-degree sector. The seat is at zero and the windows are on the bisector.
+        radius = length2(Y, Z)
+        angle = np.abs((np.arctan2(Z, Y) + math.pi / 6) % (math.pi / 3) - math.pi / 6)
+        seat_dist = length2(radius * np.cos(angle) - rbc, radius * np.sin(angle))
+        pad = smax(seat_dist - p['pad_r'], axial - p['pad_h'], 1.2)
+        shape = smin(shape, smax(pad, outline, 0.8), 1.4)
+        shape = smax(shape, p['r_hole'] - seat_dist, 0.5)
+
+        bore_apothem = 0.21 * R
+        bore_corner = 1.5
+        bore = sdfgen.hexagon2(Z, Y, bore_apothem - bore_corner) - bore_corner
+        shape = smax(shape, -bore, 1.2)
+
+        gap_angle = math.pi / 6 - angle
+        radial, tangent = radius * np.cos(gap_angle), radius * np.sin(gap_angle)
+        for station in (bore_apothem + 14.0, apothem - 9.0):
+            window = sdfgen.box(radial, tangent, X, (station, 0, 0), (4.5, 2.5, t), 1.2)
+            shape = smax(shape, -window, 1.0)
+        return shape
+
+    sdfgen.PARTS['flex_disc'] = flex_disc
+
     def fork(X, Y, Z, p):
         """sdfgen.fork with the crotch between the ears blended by p['carve_k'] (forged inner fillets, no pinch)."""
         dc, w = p['dc'], p['w']
@@ -126,6 +159,18 @@ if not IN_BLENDER:
                 fx = x0 + t
                 shape = smax(shape, -cyl(Y, Z, X, pr, fx - pd, fx + 10), 0.5)
         shape = smax(shape, -cyl(X, Z, Y, dc / 2 + 0.25, -w, w), 0.7)
+        # 45 degree chamfer round the bearing bore at the outer face (the snap ring sits in it)
+        ay = np.abs(Y)
+        cham = length2(X, Z) - (dc / 2 + 0.25 + np.clip(ay - (w / 2 - 1.1), 0.0, None))
+        shape = smax(shape, -cham, 0.25)
+        pl = p.get('parting', 0.0)
+        if pl:
+            # forging parting line: a low flash ridge on the die plane, trimmed off the machined spot face and the neck
+            rb_ = length2(X, Z)
+            spot = dc / 2 + 0.11 * dc + 2.5
+            keep = (rb_ > spot) & (X < p['xb'] + 0.25 * dc)
+            ridge = np.maximum(shape - pl, np.abs(Z) - 0.6)
+            shape = np.where(keep, np.minimum(shape, ridge), shape)
         if p.get('saddle'):
             shape = smax(shape, (-0.10 * dc) - X, 0.8)
         return shape
@@ -135,12 +180,57 @@ if not IN_BLENDER:
     _fork_geom = build.Shaft.fork_geom
 
     def fork_geom(self, dc=None, w=None):
-        """Forged yoke ears with broader roots, a generous blend into the body and flatter cup bosses."""
+        """Forged yoke ears with broader roots, a generous blend into the body, flatter cup bosses and a parting line."""
         g = _fork_geom(self, dc, w)
-        g.update(k=7.0, hb=round(g['ew'] / 2 * 1.42, 3), camber=round(0.045 * g['dc'], 3), carve_k=5.5)
+        spot = max(0.11 * g['dc'] + 1.0, g['ew'] / 2 - 2.6 - g['dc'] / 2)
+        g.update(k=5.5, hb=round(g['ew'] / 2 * 1.3, 3), camber=round(0.05 * g['dc'], 3), carve_k=5.0, parting=0.45,
+                 spot=round(spot, 3))
         return g
 
     build.Shaft.fork_geom = fork_geom
+
+    CUP_RECESS = 1.9     # pressed cap face below the ear's machined spot face, mm
+    RING_GAP = (10.0, 58.0)  # snap ring end gap, degrees round the cap
+
+    def joint(self, xc, free_caps=False, cap_mat=None, free_axis='z', cross_mat='steel_dark', free_mat=None):
+        """Cross, bearing caps pressed below the ear face (1 mm chamfer on the cap edge, raised stamped centre), seals,
+        and outside snap rings seated in the bore chamfer over each cap with one deliberate end gap (Spicer OSR)."""
+        dc, w = self.dc, self.w
+        g = self.fork_geom()
+        te = g['te']
+        lc = te + 1.5
+        rc = dc / 2
+        top = w / 2 - CUP_RECESS
+        cr = self.sdf('cross', dict(dc=dc, w=w, cap_len=lc), [-dc, -w / 2, -w / 2], [dc, w / 2, w / 2], 0.3)
+        self.add(type='ply', file=cr, mat=cross_mat, loc=[xc, 0, 0], rot=[self.phase, 0, 0], decimate=0.5)
+        cap = [(w / 2 - lc, 0), (w / 2 - lc, rc - 0.5), (top - 1.0, rc), (top, rc - 1.0), (top, rc * 0.66),
+               (top + 0.35, rc * 0.6), (top + 0.35, 0)]
+        free_cap = [(w / 2 - lc, 0), (w / 2 - lc, rc - 0.5), (w / 2 + 0.4 - 1.0, rc), (w / 2 + 0.4, rc - 1.0),
+                    (w / 2 + 0.4, rc * 0.66), (w / 2 + 0.75, rc * 0.6), (w / 2 + 0.75, 0)]
+        seal = [(w / 2 - lc - 2.6, rc - 1.5), (w / 2 - lc - 2.6, rc + 1.0), (w / 2 - lc + 0.8, rc + 1.0),
+                (w / 2 - lc + 0.8, rc - 1.5)]
+        for k in range(4):
+            ang = self.phase + 90 * k
+            outboard = (k % 2 == 1) if free_axis == 'z' else (k % 2 == 0)
+            loose = outboard and free_caps
+            rot = [ang, 0, 90]       # lathe X -> +Y, then spin about X
+            cm = (free_mat or 'cap') if loose else (cap_mat or self.cap_mat)
+            self.add(type='lathe', profile=free_cap if loose else cap, mat=cm, rot=rot, order='ZYX', loc=[xc, 0, 0], segs=48,
+                     fillet=0.35, uv_cap=dc)
+            self.add(type='lathe', profile=seal, mat='seal', rot=rot, order='ZYX', loc=[xc, 0, 0], segs=48, fillet=0.4)
+            if not loose:
+                a0, a1 = RING_GAP
+                self.add(type='ring', r_in=rc - 2.0, r_out=rc + 0.85, x0=top + 0.05, x1=top + 1.3, a0=a1, a1=a0 + 360,
+                         mat=self.ret_mat, rot=rot, order='ZYX', loc=[xc, 0, 0], segs=56)
+                # machined seat round the bore (the forging is spot-faced flat there)
+                self.add(type='ring', r_in=rc + 1.35, r_out=rc + g.get('spot', 0.11 * dc + 1.0) - 0.3, x0=w / 2 - 0.12,
+                         x1=w / 2 + 0.08, mat='spot', rot=rot, order='ZYX', loc=[xc, 0, 0], segs=72)
+        # grease zerk between two arms
+        z = [(0.42 * dc, 0), (0.42 * dc, 3.6), (0.42 * dc + 4, 3.6), (0.42 * dc + 4, 2.0), (0.42 * dc + 7.5, 2.0),
+             (0.42 * dc + 8.2, 1.3), (0.42 * dc + 8.6, 0)]
+        self.add(type='lathe', profile=z, mat='zinc', rot=[self.phase + 45, 0, 90], order='ZYX', loc=[xc, 0, 0], segs=24, fillet=0.3)
+
+    build.Shaft.joint = joint
 
     def deepen_bellows(prof, k=1.35):
         """Pushes each crest out and each valley in (relative to its neighbours), keeping the clamp seats."""
@@ -171,26 +261,39 @@ if not IN_BLENDER:
         return sh
 
     def flex_extras(sh, opt):
-        """Bolt heads + washers on the back of the three flange arms, washers and bolt tips at the three nuts."""
+        """Complete the shaft-flange fasteners and fit the three reverse-facing gearbox bolts."""
         Rd, td, corner = opt['disc_r'], opt['disc_t'], opt['disc_corner']
         rbc = Rd - corner
         t = 12.0
         xf = -(t + 22)
         x_back = xf + t
         xd = xf - (td / 2 + 0.5)
+        seat_front = xd - td / 2 - 2.2
+        seat_back = xd + td / 2 + 2.2
         for i in range(3):
             a = math.radians(sh.phase + 90 + i * 120)
             cy, cz = rbc * math.cos(a), rbc * math.sin(a)
             sh.add(type='ring', r_in=5.4, r_out=10.5, x0=0.0, x1=1.6, mat='zinc', loc=[x_back, cy, cz], segs=40, name='arm_washer')
             sh.add(type='hexnut', x0=1.6, length=6.4, af=16.0, mat='zinc_dark', loc=[x_back, cy, cz], name='arm_bolt')
-            xn = xd - td / 2 - 3.8 - 7.5          # outer face of the nut
-            sh.add(type='ring', r_in=5.4, r_out=10.0, x0=xd - td / 2 - 3.8 - 0.05, x1=xd - td / 2 - 2.2, mat='zinc',
+            xn = seat_front - 1.6 - 7.5          # outer face of the nut
+            sh.add(type='ring', r_in=5.4, r_out=10.0, x0=seat_front - 1.6, x1=seat_front, mat='zinc',
                    loc=[0, cy, cz], segs=40, name='nut_washer')
             sh.add(type='lathe', profile=[[xn, 0], [xn, 4.7], [xn - 2.2, 4.7], [xn - 3.0, 3.8], [xn - 3.0, 0]], mat='zinc',
                    loc=[0, cy, cz], segs=24, fillet=0.2, name='bolt_tip')
 
+            a -= math.pi / 3                      # neighbouring sleeve, between shaft-flange arms
+            loc = [0, rbc * math.cos(a), rbc * math.sin(a)]
+            sh.add(type='ring', r_in=5.4, r_out=10.5, x0=seat_front - 1.6, x1=seat_front,
+                   mat='zinc', loc=loc, segs=40, name='gearbox_washer')
+            sh.add(type='hexnut', x0=seat_front - 1.6 - 6.4, length=6.4, af=16.0,
+                   mat='zinc_dark', loc=loc, name='gearbox_bolt')
+            sh.add(type='lathe', profile=[[seat_front - 1.6, 0], [seat_front - 1.6, 5.0], [seat_back + 1.8, 5.0],
+                                          [seat_back + 2.6, 4.2], [seat_back + 2.6, 0]],
+                   mat='zinc', loc=loc, segs=24, fillet=0.2, name='gearbox_bolt_shank')
+
     def part_flex(sh):
-        opt = dict(disc_r=60.0, disc_t=26.0, disc_corner=16.0, disc_loose=False, nose_len=24.0)
+        # Leave clearance for the pilot and its tapered root inside the 25.2 mm across-flats bore.
+        opt = dict(disc_r=60.0, disc_t=26.0, disc_corner=16.0, disc_loose=False, nose_len=24.0, nose_r=10.0)
         tip = sh.end('flex', 0.0, -1, opt)
         flex_extras(sh, opt)
         return tip
@@ -200,39 +303,63 @@ if not IN_BLENDER:
             return sh.end(kind, 0.0, -1, opt)
         return fn
 
+    def strip_barrel(sh, n0, tip):
+        """The slip barrel and its internal splines are generated by the viewer from the selected spline count and
+        diameter: drop them here and record where the barrel starts (distance from the weld) and its radius there."""
+        idx = next(i for i in range(n0, len(sh.objs)) if sh.objs[i].get('type') == 'ispline')
+        barrel = sh.objs[idx - 1]
+        x0, r0 = barrel['profile'][0]
+        del sh.objs[idx - 1:idx + 1]
+        sh.meta.update(barrel_at_mm=round(-x0, 3), barrel_r_mm=round(r0, 3))
+        return tip
+
     def part_slip(sh):
-        return sh.end('slip', 0.0, -1, dict(barrel_r=28.0, barrel_len=138.0, teeth=32))
+        n0 = len(sh.objs)
+        return strip_barrel(sh, n0, sh.end('slip', 0.0, -1, dict(barrel_r=28.0, barrel_len=138.0, teeth=32)))
 
     def part_weld(sh):
         return sh.end('caps', 0.0, -1, {})
 
     def part_cv(sh):
-        return sh.end('cv', 0.0, -1, dict(cv_r=62.5, cv_len=36.0, bolts=6, boot_ribs=5, boot_len=60.0))
+        """Tube adapter and boot only: the viewer builds the outer race for the selected bolt count and pitch circle,
+        plus the pressed can and the clamps. The stations it needs are recorded as extras (mm from the weld)."""
+        R, Rh, lboot, rs = R_WELD, 62.5, 60.0, 13.0
+        tip = sh.end('cv', 0.0, -1, dict(cv_r=Rh, cv_len=36.0, bolts=6, boot_ribs=5, boot_len=lboot))
+        sh.objs[:] = [o for o in sh.objs if not (o.get('type') == 'ply' and o['file'].startswith('cv_housing'))
+                      and not (o.get('type') == 'lathe' and o.get('mat') == 'zinc')]
+        xb0 = 0.8 * R + 2
+        sh.meta.update(cv_tip_mm=round(-tip, 3), can_at_mm=round(xb0 + lboot - 4, 3), boot_r_mm=round(Rh * 0.78, 3),
+                       shaft_r_mm=rs, clamp_at_mm=round(xb0 + 2 + 0.75, 3))
+        return tip
 
-    def part_dc(sh):
-        return sh.end('dc', 0.0, -1, dict(dc_outer='flange_round', bolts=4, flange_t=9.0))
+    def part_dc(outer, **kw):
+        def fn(sh):
+            n0 = len(sh.objs)
+            tip = sh.end('dc', 0.0, -1, dict(dc_outer=outer, **kw))
+            return strip_barrel(sh, n0, tip) if outer == 'slip' else tip
+        return fn
 
     CUSH_R, CUSH_W = 56.0, 40.0
 
     def part_center(sh):
+        """Stub, bearing, joint and next tube yoke. The carrier round the bearing (OEM rubber, Cardanic PU, JXB) is
+        built by the viewer at its real size, so the bracket and the cushion are not exported."""
         opt = dict(pre_boot=True, pre_boot_ribs=6, pre_extra=36, bracket='donut', cone_len=55, cushion_r=CUSH_R,
                    cushion_w=CUSH_W)
         x2 = sh.cb_joint(0.0, opt)
         x_cb = sh.marks['cb'][0]
-        t = 5.5
-        p = dict(R=CUSH_R - 0.5, t=t, width=CUSH_W + 6, lip=3.0, h=0.62 * CUSH_R, holes=2 * (CUSH_R + t + 17),
-                 tab_w=32.0, tab_t=8.0, hole_r=5.6, slot=3.5)
-        reach = p['holes'] / 2 + 14
-        rz = CUSH_R + t + 3
-        br = sh.sdf('cb_billet', p, [-p['width'] / 2 - 2, -reach, -rz], [p['width'] / 2 + 2, reach, rz], 0.4)
-        sh.add(type='ply', file=br, mat='support_bracket', loc=[x_cb, 0, 0], rot=[0, 0, 0], decimate=0.5)
-        for o in sh.objs:      # name the cushion and the boot so the viewer can restyle them
-            if o.get('type') != 'lathe' or o.get('mat') != 'rubber':
-                continue
-            rmax = max(r for _, r in o['profile'])
-            o['mat'] = 'support_bush' if rmax >= CUSH_R - 2 else 'rubber_boot'
+        keep = []
+        for o in sh.objs:      # drop the cushion, name the boot so the viewer can hide it behind a JXB stepped boot
+            if o.get('type') == 'lathe' and o.get('mat') == 'rubber':
+                rmax = max(r for _, r in o['profile'])
+                if rmax >= CUSH_R - 2:
+                    continue
+                o['mat'] = 'rubber_boot'
+            keep.append(o)
+        sh.objs[:] = keep
+        rs = 0.18 * sh.w if sh.w < 90 else 0.20 * sh.w
         sh.meta = dict(length_mm=round(x2, 3), weld_r2_mm=R_WELD, joint_at_mm=round(sh.marks['cb_joint'][0], 3),
-                       bearing_at_mm=round(x_cb, 3))
+                       bearing_at_mm=round(x_cb, 3), bearing_r_mm=round(rs + 15, 3), stub_r_mm=round(rs + 1.5, 3))
         return x2
 
     PARTS = {
@@ -243,7 +370,11 @@ if not IN_BLENDER:
         'ujoint_end_slip': part_slip,
         'ujoint_end_weld': part_weld,
         'cv_end': part_cv,
-        'double_cardan': part_dc,
+        'double_cardan': part_dc('flange_round', bolts=4, flange_t=9.0),
+        'double_cardan_flange6': part_dc('flange_round', bolts=6, flange_t=9.0),
+        'double_cardan_lobed': part_dc('flange_lobed', flange_t=9.0),
+        'double_cardan_slip': part_dc('slip', barrel_r=28.0, barrel_len=138.0, teeth=32),
+        'double_cardan_weld': part_dc('caps'),
         'center_bearing': part_center,
     }
 
@@ -270,7 +401,7 @@ if not IN_BLENDER:
                     cap = {'rubber_boot': 64, 'support_bush': 72}.get(o.get('mat'), 88)
                     if o['type'] == 'lathe' and o.get('mat') in ('rubber', 'rubber_boot'):
                         o['fillet'] = max(o.get('fillet', 0.6), 2.4)        # rounded bellows crests and roots
-                        o['profile'] = deepen_bellows(o['profile'])
+                        o['profile'] = deepen_bellows(o['profile'], 1.6)
                     if o['type'] == 'lathe' and o.get('mat') == 'forged' and len(o['profile']) >= 5:
                         o['fillet'] = max(o.get('fillet', 0.6), 4.0)        # swaged adapters blend into their cylinders
                         o['profile'] = swage_curves(o['profile'])
@@ -300,7 +431,9 @@ if not IN_BLENDER:
         src = os.path.join(WORK, name + '.glb')
         dst = os.path.join(OUT_DIR, name + '.glb')
         os.makedirs(OUT_DIR, exist_ok=True)
-        cmd = f'npx -y gltfpack -i "{src}" -o "{dst}" -cc -kn -km -ke -vn 10'
+        # -kv keeps the cap UVs (no texture in the file uses them; the viewer's stamp normal map does) and -vtf keeps
+        # them as floats: quantised UVs are only dequantised through a texture transform, which these files lack
+        cmd = f'npx -y gltfpack -i "{src}" -o "{dst}" -cc -kn -km -ke -kv -vtf -vn 10'
         r = subprocess.run(cmd, shell=True, capture_output=True, text=True, errors='replace')
         if r.returncode:
             print(r.stdout[-2000:], r.stderr[-2000:])
@@ -348,7 +481,8 @@ if not IN_BLENDER:
 BUDGET = {'fork': 10000, 'cross': 2800, 'flex_disc': 16000, 'flex_yoke': 8000, 'cv_housing': 9000, 'h_yoke': 9000,
           'cb_billet': 7000}
 # parts with two or three forged yokes get a little less per mesh (each GLB stays near 300 KB after gltfpack)
-PART_SCALE = {'center_bearing': 0.8, 'double_cardan': 0.85}
+PART_SCALE = {'center_bearing': 0.85, 'double_cardan': 0.76, 'double_cardan_flange6': 0.76, 'double_cardan_lobed': 0.76,
+              'double_cardan_slip': 0.76, 'double_cardan_weld': 0.8}
 
 GLTF_MATS = {
     # key used by build.py: (glTF material name, base colour, metallic, roughness, coat)
@@ -357,6 +491,7 @@ GLTF_MATS = {
     'machined': ('steel_machined', (0.62, 0.62, 0.63), 1.0, 0.24, 0.0),
     'machined_face': ('steel_faced', (0.56, 0.56, 0.57), 1.0, 0.36, 0.0),
     'cap': ('steel_cup', (0.56, 0.56, 0.57), 1.0, 0.28, 0.0),
+    'spot': ('steel_spot', (0.30, 0.31, 0.32), 1.0, 0.32, 0.0),
     'cap_bronze': ('bronze', (0.62, 0.42, 0.30), 1.0, 0.32, 0.0),
     'cast_bare': ('steel_cast', (0.26, 0.26, 0.27), 1.0, 0.6, 0.0),
     'steel_dark': ('steel_black_oxide', (0.16, 0.16, 0.17), 0.9, 0.32, 0.0),
@@ -476,6 +611,28 @@ def bake_normals(o, src, radius=0.001, power=16):
     me.normals_split_custom_set(out)
 
 
+def cap_uvs(objs, specs):
+    """UVs on the bearing caps: the cap's own face plane mapped to 0..1 across one cap diameter (the transform that
+    shaftgen.place baked into the mesh is undone from the spec). The caps are exported as their own mesh, so only
+    they carry texture coordinates."""
+    import math
+    from mathutils import Euler, Matrix, Vector
+    MMs = 0.001
+    for o, spec in zip(objs, specs):
+        d = spec.get('uv_cap')
+        if not d:
+            continue
+        rot = Euler([math.radians(a) for a in spec.get('rot', (0, 0, 0))], spec.get('order', 'XYZ'))
+        mw = Matrix.Translation(Vector(spec.get('loc', (0, 0, 0))) * MMs) @ rot.to_matrix().to_4x4()
+        inv = mw.inverted()
+        me = o.data
+        uv = me.uv_layers.new(name='UVMap')
+        for poly in me.polygons:
+            for li in poly.loop_indices:
+                p = inv @ me.vertices[me.loops[li].vertex_index].co
+                uv.data[li].uv = (0.5 + p.y / (d * MMs), 0.5 + p.z / (d * MMs))
+
+
 def signed_volume(me):
     import numpy as np
     me.calc_loop_triangles()
@@ -501,6 +658,7 @@ def blender_part(part, shaftgen):
     M = gltf_materials()
     shaftgen.SCENE = {'objects': part['objects'], 'decimate_scale': 1.0, 'world': 0.06, 'light': 0.02}
     coll, objs = shaftgen.build_objects(M)
+    cap_uvs(objs, part['objects'])
     # outward winding everywhere (Cycles/Eevee render both sides, the web viewer culls back faces)
     flipped = []
     for o, spec in zip(objs, part['objects']):
@@ -540,25 +698,38 @@ def blender_part(part, shaftgen):
             bpy.data.objects.remove(hi_res)
             print(f"PART {part['name']} mesh {o.name} {n} -> {tri_count(o.data)} (cap {cap})", flush=True)
     tris = sum(tri_count(o.data) for o in objs)
-    bpy.ops.object.select_all(action='DESELECT')
-    for o in objs:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = objs[0]
-    bpy.ops.object.join()
-    mesh = bpy.context.view_layer.objects.active
-    mesh.name = part['name']
-    mesh.data.name = part['name']
+
+    def join(group, name):
+        bpy.ops.object.select_all(action='DESELECT')
+        for o in group:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = group[0]
+        if len(group) > 1:
+            bpy.ops.object.join()
+        j = bpy.context.view_layer.objects.active
+        j.name = name
+        j.data.name = name
+        return j
+
+    caps = [o for o, spec in zip(objs, part['objects']) if spec.get('uv_cap')]
+    rest = [o for o in objs if o not in caps]
+    mesh = join(rest, part['name'])
+    cap_mesh = join(caps, part['name'] + '_caps') if caps else None
     root = bpy.data.objects.new(part['name'] + '_root', None)
     coll.objects.link(root)
     for k, v in part['meta'].items():
         root[k] = v
     mesh.parent = root
+    if cap_mesh:
+        cap_mesh.parent = root
     bpy.ops.object.select_all(action='DESELECT')
     mesh.select_set(True)
+    if cap_mesh:
+        cap_mesh.select_set(True)
     root.select_set(True)
     path = os.path.join(part['work'], part['name'] + '.glb')
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_apply=True, export_yup=True,
-                              export_materials='EXPORT', export_normals=True, export_texcoords=False, export_extras=True,
+                              export_materials='EXPORT', export_normals=True, export_texcoords=True, export_extras=True,
                               export_cameras=False, export_lights=False)
     lo = Vector((1e9, 1e9, 1e9))
     hi = Vector((-1e9, -1e9, -1e9))

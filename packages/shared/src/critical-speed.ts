@@ -8,7 +8,7 @@ import {
   type ShaftConfig,
 } from './schemas.ts';
 import { jointRatingHp, ratedHp, ratedTorqueNm, systemRatingHp } from './pricing.ts';
-import { jointsInUse, normalizeShaft, sectionLengthsMm, supportsInUse } from './normalize.ts';
+import { CARBON_LAYUP_WALL_MM, jointsInUse, normalizeShaft, sectionLengthsMm, supportsInUse } from './normalize.ts';
 
 const MM_PER_IN = 25.4;
 const MATERIAL_FACTOR = { steel: 1, chromoly: 1, aluminium: 1, carbon: 1.6 } as const;
@@ -26,10 +26,14 @@ export const governingSpanMm = (cfg: Pick<ShaftConfig, 'construction' | 'lengthM
 export const shaftRpm = (cfg: Pick<ShaftConfig, 'maxRpm' | 'topGearRatio'>) =>
   cfg.maxRpm / (cfg.topGearRatio && cfg.topGearRatio > 0 ? cfg.topGearRatio : 1);
 
-/** First critical speed estimate, rpm: Nc = 4.705e6 · √(D² + d²) / L² (inches), L = longest section. */
+/**
+ * First critical speed estimate, rpm: Nc = 4.705e6 · √(D² + d²) / L² (inches), L = longest section.
+ * Carbon tubes use the documented layup assumption (CARBON_LAYUP_WALL_MM), never the hidden wall field.
+ */
 export function criticalSpeedRpm(cfg: ShaftConfig): number {
+  const wall = cfg.material === 'carbon' ? CARBON_LAYUP_WALL_MM : cfg.wallMm;
   const D = cfg.odMm / MM_PER_IN;
-  const d = Math.max(D - (2 * cfg.wallMm) / MM_PER_IN, 0);
+  const d = Math.max(D - (2 * wall) / MM_PER_IN, 0);
   const L = Math.max(governingSpanMm(cfg), 1) / MM_PER_IN;
   return (4.705e6 * Math.sqrt(D * D + d * d) * MATERIAL_FACTOR[cfg.material]) / (L * L);
 }
@@ -73,7 +77,10 @@ export function validateShaft(cfg: ShaftConfig): ShaftIssue[] {
     err('three_piece_length', `Three-piece shafts start at ${THREE_PIECE_MIN_MM} mm. Use a two-piece below that.`);
   }
   if (multi && n.sectionsMm.some((s) => s < SECTION_MIN_MM)) {
-    err('section_too_short', `Every section needs at least ${SECTION_MIN_MM} mm. Move the split point.`);
+    const pieces = n.sectionsMm.length;
+    if (n.lengthMm < pieces * SECTION_MIN_MM) {
+      err('section_too_short', `${pieces === 2 ? 'Two' : 'Three'} sections of at least ${SECTION_MIN_MM} mm need ${pieces * SECTION_MIN_MM} mm overall.`);
+    } else err('section_too_short', `Every section needs at least ${SECTION_MIN_MM} mm. Move the split point.`);
   }
   if (n.material === 'carbon' && joints.some((j) => !CARBON_OK.has(j))) {
     err('carbon_joint', 'Carbon tubes need a flex disc, CV joint or a 1350-series or larger U-joint at every position.');
@@ -122,8 +129,13 @@ export function validateShaft(cfg: ShaftConfig): ShaftIssue[] {
   if (n.torqueNm !== undefined && rating !== undefined && n.torqueNm > ratedTorqueNm(n)) {
     warn('torque_exceeds_rating', `Torque target ${fmt(n.torqueNm)} Nm is above the ${fmt(ratedTorqueNm(n))} Nm guide rating (${systemRatingHp(n)} HP driveline).`);
   }
-  if (multi && n.centerSupport === 'oem_rubber' && n.powerHp >= 1000) {
-    warn('oem_support_power', 'OEM rubber supports flex and tear under 1000HP+ torque. A Cardanic PU or JXB billet support is recommended.');
+  if (multi && n.powerHp >= 1000) {
+    // every carrier is checked; support 2 follows support 1 unless it was chosen separately
+    const [s1, s2] = supportsInUse(n);
+    const follows = !three || cfg.centerSupport2 === undefined || cfg.centerSupport2 === cfg.centerSupport;
+    const why = 'OEM rubber supports flex and tear under 1000HP+ torque. A Cardanic PU or JXB billet support is recommended.';
+    if (s1 === 'oem_rubber') warn('oem_support_power', three ? (follows ? `Both center supports: ${why}` : `Center support 1: ${why}`) : why);
+    if (three && s2 === 'oem_rubber' && !(s1 === 'oem_rubber' && follows)) warn('oem_support2_power', `Center support 2: ${why}`);
   }
   if ((n.slip === 'in_tube_slip' || n.slip === 'cv_plunge') && hasSlipYokeEnd) {
     warn('double_slip', 'You have a slip yoke end and a second slip element. One slip element is usually enough.');

@@ -35,12 +35,18 @@ import paintBrush from '@phosphor-icons/core/assets/regular/paint-brush-broad.sv
 import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?raw';
 import copy from '@phosphor-icons/core/assets/regular/copy.svg?raw';
 import pencil from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
+import question from '@phosphor-icons/core/assets/regular/question.svg?raw';
+import caretDown from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
+import sliders from '@phosphor-icons/core/assets/regular/sliders-horizontal.svg?raw';
+import cornersOut from '@phosphor-icons/core/assets/regular/corners-out.svg?raw';
+import phone from '@phosphor-icons/core/assets/regular/phone.svg?raw';
 
 const ICONS = {
   'arrow-right': arrowRight, bag, 'car-profile': carProfile, check, envelope, gauge, instagram, list, lock, search, minus,
   package: pkg, plus, 'sign-out': signOut, trash, truck, user, warning, whatsapp, wrench, x,
   'arrows-clockwise': arrowsClockwise, share: shareNetwork, play, pause, tag, 'arrow-left': arrowLeft, info, cube, ruler,
   lightning, clock, 'paint-brush': paintBrush, 'shield-check': shieldCheck, copy, pencil,
+  question, 'caret-down': caretDown, sliders, 'corners-out': cornersOut, phone,
 } as const;
 
 export type IconName = keyof typeof ICONS;

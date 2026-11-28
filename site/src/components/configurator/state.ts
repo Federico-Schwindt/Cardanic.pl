@@ -1,10 +1,11 @@
 import {
+  CARBON_FINISH,
+  CARBON_LAYUP_WALL_MM,
   LABELS,
   ODS,
   THREE_PIECE_MIN_MM,
   ratedHp,
   shaftConfigSchema,
-  suggestSplit,
   sectionLengthsMm,
   SECTION_MIN_MM,
   normalizeShaft,
@@ -35,9 +36,9 @@ export type Preset = { label: string; note: string; cfg: ShaftConfig };
 
 /** Presets selectable from the Vehicle step and through ?from=<product slug>. Starting points, not fitment claims. */
 export const PRESETS: Record<string, Preset> = {
-  'custom-one-piece-driveshaft': { label: 'One-piece steel', note: 'Street, up to 750 HP', cfg: { ...DEFAULT_CFG } },
+  'custom-one-piece-driveshaft': { label: 'One-piece steel', note: 'Street, 750 HP target', cfg: { ...DEFAULT_CFG } },
   'custom-two-piece-driveshaft': {
-    label: 'Two-piece 1000HP',
+    label: 'Two-piece, 1,000 HP target',
     note: 'Chromoly, 1410 joints, PU support',
     cfg: {
       ...DEFAULT_CFG,
@@ -138,8 +139,9 @@ export function applyChange(prev: ShaftConfig, patch: Partial<ShaftConfig>): Sha
       const ok = ODS.filter((o) => ratedHp(c.material, o) !== undefined);
       c.odMm = ok.reduce((best, o) => (Math.abs(o - c.odMm) < Math.abs(best - c.odMm) ? o : best), ok[0]);
     }
-    if (c.material === 'carbon' && (!c.finish || c.finish === 'satin_black')) c.finish = 'carbon_clear';
-    if (c.material !== 'carbon' && c.finish === 'carbon_clear') c.finish = 'satin_black';
+    // carbon has one finish; the metal wall stays in the config so switching back restores it (normalize ignores it for carbon)
+    if (c.material === 'carbon') c.finish = CARBON_FINISH;
+    else if (c.finish === 'carbon_clear') c.finish = 'satin_black';
   }
 
   for (const side of ['front', 'rear', 'center'] as const) {
@@ -189,20 +191,80 @@ export function applyChange(prev: ShaftConfig, patch: Partial<ShaftConfig>): Sha
       }
     }
   }
-  if (c.construction === 'three_piece' && has('construction') && c.lengthMm < THREE_PIECE_MIN_MM) c.lengthMm = THREE_PIECE_MIN_MM;
+  // moving the front split of a three-piece keeps the rear section at its minimum by shortening the middle one
+  if (has('frontSectionMm') && c.construction === 'three_piece' && c.frontSectionMm !== undefined && c.midSectionMm !== undefined) {
+    if (c.lengthMm - c.frontSectionMm - c.midSectionMm < SECTION_MIN_MM) c.midSectionMm = Math.max(SECTION_MIN_MM, c.lengthMm - c.frontSectionMm - SECTION_MIN_MM);
+  }
   c.lengthMm = clamp(Math.round(c.lengthMm), 300, 2600);
   return c;
 }
 
-/** The split points shown in the UI: explicit values, or the auto suggestion. */
+/** The split points shown in the UI: explicit values, or the constrained auto split (the same one validation uses). */
 export const splitValues = (c: ShaftConfig) => {
-  const auto = suggestSplit(c.construction, c.lengthMm);
+  const s = sectionLengthsMm(c);
   return {
     auto: c.frontSectionMm === undefined && c.midSectionMm === undefined,
-    front: c.frontSectionMm ?? auto.frontSectionMm ?? 0,
-    mid: c.midSectionMm ?? auto.midSectionMm ?? 0,
+    front: s[0] ?? 0,
+    mid: c.construction === 'three_piece' ? (s[1] ?? 0) : 0,
   };
 };
+
+/** The config as ordered: hidden carbon fields resolved, so identical builds share one cart line and one share link. */
+export const canonical = (c: ShaftConfig): ShaftConfig => (c.material === 'carbon' ? { ...c, wallMm: CARBON_LAYUP_WALL_MM, finish: CARBON_FINISH } : c);
+
+/** Fields a user enters for the car and its measurements: presets and car picks never overwrite them once touched. */
+export const KEEP_ON_PRESET = ['lengthMm', 'frontSectionMm', 'midSectionMm', 'powerHp', 'torqueNm', 'maxRpm', 'topGearRatio', 'useCase', 'position', 'notes'] as const;
+const VEHICLE_FIELDS = ['vehicle', 'vehicleMake', 'vehicleModel', 'vehicleYear', 'oe'] as const;
+
+/** Applies a preset over the current build, keeping touched measurements and targets and the chosen car. */
+export function withPreset(prev: ShaftConfig, presetCfg: ShaftConfig, touched: ReadonlySet<string>): ShaftConfig {
+  const next: ShaftConfig = { ...presetCfg };
+  const rec = next as Record<string, unknown>;
+  const old = prev as Record<string, unknown>;
+  for (const k of KEEP_ON_PRESET) if (touched.has(k)) rec[k] = old[k];
+  if (prev.vehicle || prev.oe) for (const k of VEHICLE_FIELDS) rec[k] = old[k];
+  if (next.construction !== prev.construction) {
+    next.frontSectionMm = undefined;
+    next.midSectionMm = undefined;
+  }
+  if (next.construction === 'three_piece' && next.lengthMm < THREE_PIECE_MIN_MM) next.construction = 'two_piece';
+  const s = sectionLengthsMm(next);
+  if (s.some((x) => x < SECTION_MIN_MM)) {
+    next.frontSectionMm = undefined;
+    next.midSectionMm = undefined;
+  }
+  return next;
+}
+
+/** Catalog presets matched to a vehicle; other cars with a catalog shaft start from the generic build with the same piece count. */
+const VEHICLE_PRESET: Record<string, string> = {
+  'bmw-m3-g80': 'bmw-g8x-xdrive-driveshaft',
+  'bmw-m4-g82': 'bmw-g8x-xdrive-driveshaft',
+  'bmw-3-e36': 'bmw-e36-one-piece-driveshaft',
+};
+
+export type VehicleOpt = { slug: string; make: string; model: string; generation: string; years: string; drivetrain: string };
+export type ProductOpt = { slug: string; name: string; pieces: number | null; oe: string[]; fit: string[] };
+
+const genericFor = (pieces: number | null | undefined) => (pieces === 2 ? 'custom-two-piece-driveshaft' : pieces === 1 ? 'custom-one-piece-driveshaft' : undefined);
+
+/**
+ * Starting point for a picked car. A catalog shaft named for another drivetrain of the same car (an xDrive shaft for a
+ * RWD M3) is not used as the starting point; the generic build with the same piece count is, and `otherDrive` says why.
+ */
+export function presetForVehicle(
+  slug: string,
+  products: ProductOpt[],
+  opts: { drive?: string; drives?: string[]; product?: ProductOpt } = {},
+): { key?: string; product?: ProductOpt; otherDrive?: string } {
+  const product = opts.product ?? products.find((p) => p.fit.includes(slug) && p.pieces);
+  const has = (name: string, d: string) => name.toLowerCase().includes(d.toLowerCase());
+  if (product && opts.drive && opts.drives && !has(product.name, opts.drive)) {
+    const otherDrive = opts.drives.find((d) => d !== opts.drive && has(product.name, d));
+    if (otherDrive) return { key: genericFor(product.pieces), otherDrive };
+  }
+  return { key: VEHICLE_PRESET[slug] ?? genericFor(product?.pieces), product };
+}
 
 /* ------------------------------------------------------------------ share link */
 

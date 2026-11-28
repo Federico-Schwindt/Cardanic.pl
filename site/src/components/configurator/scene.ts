@@ -12,6 +12,12 @@
  *    (1310 0.89, 1330 0.95, 1350 1.0, 1410 1.12, 1480 1.2); they are authored as a 1350.
  *  - materials are matched by name (paint_*, steel_machined, steel_faced, steel_cup, steel_black_oxide,
  *    zinc_*, rubber*, support_bush, support_bracket) and replaced with the viewer's physical materials.
+ *  - center_bearing.glb also carries bearing_at_mm (bearing station from the front weld). The carrier around that
+ *    bearing (OEM stamped bracket, Cardanic PU billet, JXB anodised) is built here at its real size, independent of
+ *    the joint series; support_bracket / support_bush meshes in older files are hidden.
+ * Option-driven interfaces are generated around the GLB joint cores by interfaces3d.ts: the CV bolt circle (race,
+ * holes, bolts), the slip-yoke barrel with its internal splines, and the in-tube slip (sleeve, boot, stub) with its
+ * travel. Bearing caps carry exporter UVs and get the maker's mark as a normal map.
  * Missing files fall back to procedural stand-ins built below.
  */
 import * as THREE from 'three';
@@ -21,6 +27,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { HorizontalBlurShader } from 'three/addons/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from 'three/addons/shaders/VerticalBlurShader.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MM, buildCVInterface, buildInlineSlip, buildSlipBarrel, filleted, latheX, mesh, mmShape, plateGeo, shoulder } from './interfaces3d.ts';
 import { LABELS, type EndFitting, type FlangeType, type JointType, type NormalizedShaft, type SupportType } from '@cardanic/shared';
 
 export type SceneOptions = {
@@ -31,7 +39,13 @@ export type SceneOptions = {
   labels?: HTMLElement | null;
   /** Fraction of the canvas height covered by UI at the bottom; the shaft is framed above it. */
   bottomInset?: number;
+  /** Called when the camera mode changes: a focus target, or 'free' once the user orbits or zooms. */
+  onView?: (view: CameraView) => void;
 };
+
+/** Camera targets: the whole assembly or a close-up of one part ('center2' is the second carrier of a three-piece). */
+export type FocusTarget = 'all' | 'front' | 'center' | 'center2' | 'rear';
+export type CameraView = FocusTarget | 'free';
 
 export type ShaftScene = {
   update(n: NormalizedShaft): void;
@@ -39,7 +53,15 @@ export type ShaftScene = {
   setLabels(on: boolean): void;
   setBottomInset(f: number): void;
   zoom(factor: number): void;
+  /** Same as fitAll(). */
   resetView(): void;
+  /** Smooth camera move to the whole assembly or to a part close-up (with room for its label). Re-applied on resize
+   *  and layout changes until the user orbits. A missing part (center on a one-piece) frames the whole shaft. */
+  focus(target: FocusTarget): void;
+  /** Frames the whole assembly at 90-94% of the stage width on a 12-18 degree diagonal. */
+  fitAll(): void;
+  /** Current camera mode. */
+  view(): CameraView;
   /** Resolves once shaders are compiled and the first frame is on screen. */
   firstFrame(): Promise<void>;
   dispose(): void;
@@ -61,9 +83,28 @@ type PartFile =
   | 'ujoint_end_slip'
   | 'ujoint_end_weld'
   | 'double_cardan'
+  | 'double_cardan_flange6'
+  | 'double_cardan_lobed'
+  | 'double_cardan_slip'
+  | 'double_cardan_weld'
   | 'cv_end'
   | 'center_bearing';
-type Measured = { root: THREE.Object3D; len: number; weldR: number; weldR2?: number; span?: number; jointAt?: number };
+type Measured = {
+  root: THREE.Object3D;
+  len: number;
+  weldR: number;
+  weldR2?: number;
+  span?: number;
+  jointAt?: number;
+  /** centre parts: bearing station from the front weld, bearing outer radius, shaft radius in front of it (m) */
+  bearingAt?: number;
+  bearingR?: number;
+  stubR?: number;
+  /** stations recorded by the exporter for option-driven hardware (mm, positive distances from the weld) */
+  extras?: Record<string, number>;
+};
+
+const STATION_KEYS = ['barrel_at_mm', 'barrel_r_mm', 'cv_tip_mm', 'can_at_mm', 'boot_r_mm', 'shaft_r_mm', 'clamp_at_mm'];
 type Mats = ReturnType<typeof makeMaterials>;
 
 const BG = 0x0c0c0e;
@@ -124,37 +165,152 @@ const carbonTexture = () =>
       }
   });
 
+/** Seeded random numbers (stable decals and surface variation between visits). */
+function rng(seed: number) {
+  let s = seed;
+  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+}
+
+/**
+ * Workshop label as on the shipped shafts: white vinyl, black CARDANIC wordmark, a spec line and a small barcode.
+ * Canvas x runs along the tube, canvas y around it (see wrapPatch).
+ */
 function labelTexture(power: number) {
-  return canvasTexture(256, 640, (c) => {
-    c.clearRect(0, 0, 256, 640);
-    c.fillStyle = '#f2f2ed';
-    const r = 18;
+  return canvasTexture(640, 256, (c) => {
+    c.clearRect(0, 0, 640, 256);
+    c.fillStyle = '#efefe9';
     c.beginPath();
-    c.roundRect(14, 8, 228, 624, r);
+    c.roundRect(6, 6, 628, 244, 12);
     c.fill();
-    c.save();
-    c.translate(128, 320);
-    c.rotate(-Math.PI / 2);
-    c.fillStyle = '#121212';
+    c.fillStyle = '#111111';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     (c as CanvasRenderingContext2D & { fontStretch?: string }).fontStretch = 'expanded';
-    c.font = '800 92px "Archivo Variable", "Archivo", system-ui, sans-serif';
-    c.fillText('CARDANIC', 0, -34, 560);
-    c.font = '800 54px "Archivo Variable", "Archivo", system-ui, sans-serif';
-    c.fillText(power >= 1000 ? `${power}HP+ UPGRADE` : 'UPGRADE', 0, 52, 560);
-    c.restore();
+    c.font = '800 104px "Archivo Variable", "Archivo", system-ui, sans-serif';
+    c.fillText('CARDANIC', 320, 86, 580);
+    c.font = '700 34px "Archivo Variable", "Archivo", system-ui, sans-serif';
+    c.fillText(power >= 1000 ? `${power} HP+ UPGRADE` : 'PERFORMANCE DRIVESHAFT', 320, 152, 560);
+    const r = rng(11);
+    let x = 120;
+    while (x < 520) {
+      const w = 2 + Math.floor(r() * 4);
+      c.fillRect(x, 186, w, 40);
+      x += w + 2 + Math.floor(r() * 4);
+    }
+  });
+}
+
+/** Alignment arrow decal (white vinyl square, solid black arrow pointing along +u), as on the multi-piece shafts. */
+function arrowTexture() {
+  return canvasTexture(256, 256, (c) => {
+    c.clearRect(0, 0, 256, 256);
+    c.fillStyle = '#f1f1ec';
+    c.beginPath();
+    c.roundRect(6, 6, 244, 244, 10);
+    c.fill();
+    c.fillStyle = '#121212';
+    c.beginPath();
+    c.moveTo(40, 104);
+    c.lineTo(138, 104);
+    c.lineTo(138, 56);
+    c.lineTo(220, 128);
+    c.lineTo(138, 200);
+    c.lineTo(138, 152);
+    c.lineTo(40, 152);
+    c.closePath();
+    c.fill();
+  });
+}
+
+/**
+ * Normal map of the maker's mark pressed into a bearing cap face, as on the workshop U-joints: a raised ring and an
+ * S swirl on the cap's centre boss. UV 0.5 is the cap axis, one UV unit is one cap diameter (exporter cap UVs).
+ */
+function capStampTexture() {
+  const N = 256;
+  const H = new Float32Array(N * N);
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= 40; i++) {
+    const t = (i / 40) * Math.PI * 1.45;
+    pts.push([0.078 * Math.cos(t + 0.15), 0.07 + 0.07 * Math.sin(t + 0.15)]);
+    pts.push([-0.078 * Math.cos(t + 0.15), -0.07 - 0.07 * Math.sin(t + 0.15)]);
+  }
+  const bump = (d: number, w: number) => Math.exp(-(d * d) / (w * w));
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const u = (x + 0.5) / N - 0.5;
+      const v = (y + 0.5) / N - 0.5;
+      const r = Math.hypot(u, v);
+      let h = bump(r - 0.262, 0.011) + 0.55 * bump(r - 0.228, 0.006);
+      if (r < 0.2) {
+        let dm = 1;
+        for (const [px, py] of pts) dm = Math.min(dm, Math.hypot(u - px, v - py));
+        h += 0.9 * bump(dm, 0.016);
+      }
+      H[y * N + x] = h;
+    }
+  // tone: the pressed ridges catch light, the recess around them holds a little grime
+  const color = canvasTexture(N, N, (c) => {
+    const img = c.createImageData(N, N);
+    for (let i = 0; i < N * N; i++) {
+      const g = Math.round(255 * Math.min(1, 0.72 + 0.32 * H[i]));
+      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = g;
+      img.data[i * 4 + 3] = 255;
+    }
+    c.putImageData(img, 0, 0);
+  });
+  const normal = canvasTexture(
+    N,
+    N,
+    (c) => {
+      const img = c.createImageData(N, N);
+      for (let y = 0; y < N; y++)
+        for (let x = 0; x < N; x++) {
+          const dx = H[y * N + Math.min(N - 1, x + 1)] - H[y * N + Math.max(0, x - 1)];
+          const dy = H[Math.min(N - 1, y + 1) * N + x] - H[Math.max(0, y - 1) * N + x];
+          const n = new THREE.Vector3(-dx * 2.4, dy * 2.4, 1).normalize();
+          const i = (y * N + x) * 4;
+          img.data[i] = (n.x * 0.5 + 0.5) * 255;
+          img.data[i + 1] = (n.y * 0.5 + 0.5) * 255;
+          img.data[i + 2] = (n.z * 0.5 + 0.5) * 255;
+          img.data[i + 3] = 255;
+        }
+      c.putImageData(img, 0, 0);
+    },
+    false,
+  );
+  return { normal, color };
+}
+
+/** Laser-etched text round a carrier face, drawn for a RingGeometry of outer radius 1 (planar UVs). */
+function etchTexture(text: string, rText: number) {
+  return canvasTexture(1024, 1024, (c) => {
+    c.clearRect(0, 0, 1024, 1024);
+    c.translate(512, 512);
+    c.fillStyle = '#ffffff';
+    c.font = '700 38px "Archivo Variable", "Archivo", system-ui, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const R = rText * 512;
+    const chars = [...text];
+    const step = (Math.PI * 2) / chars.length;
+    chars.forEach((ch, i) => {
+      c.save();
+      c.rotate(i * step);
+      c.translate(0, -R);
+      c.fillText(ch, 0, 0);
+      c.restore();
+    });
   });
 }
 
 /** Normal map of a MIG weld bead: overlapping crescent ripples along the circumference (u), across the bead (v). */
 function weldRippleTexture() {
-  const W = 512;
+  const W = 2048;
   const H = 32;
-  const ripples = 16;
+  const ripples = 72;
   // seeded jitter: every crescent gets its own spacing, height and fade, like a hand-laid MIG bead
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const rnd = rng(7);
   const edges: number[] = [0];
   for (let i = 1; i < ripples; i++) edges.push((i + (rnd() - 0.5) * 0.55) / ripples);
   edges.push(1);
@@ -192,6 +348,86 @@ function weldRippleTexture() {
   );
 }
 
+/* ------------------------------------------------------------------ surface detail (no UVs needed) */
+
+/**
+ * Procedural surface detail for the GLB parts, which carry no UVs. Computed from the world position (the shaft never
+ * moves; its axis is world X), faded out where a pattern gets finer than a pixel so nothing shimmers:
+ *  - bump: [amplitude m, frequency 1/m] octaves of value noise (forging scale, powder-coat orange peel, moulded rubber)
+ *  - turned: concentric turning marks in the roughness, rings by radius on faces and along X on cylinders.
+ * `amp` scales the bump at runtime (0 for clear-coated carbon).
+ */
+type Surface = { key: string; bump?: [number, number][]; turned?: number; mottle?: [number, number] };
+type SurfacedMaterial = THREE.MeshPhysicalMaterial & { userData: { cfgAmp?: { value: number } } };
+
+const GLSL_NOISE = /* glsl */ `
+varying vec3 vCfgW;
+varying vec3 vCfgN;
+float cfgHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float cfgNoise(vec3 x) {
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(cfgHash(i), cfgHash(i + vec3(1, 0, 0)), f.x), mix(cfgHash(i + vec3(0, 1, 0)), cfgHash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(cfgHash(i + vec3(0, 0, 1)), cfgHash(i + vec3(1, 0, 1)), f.x), mix(cfgHash(i + vec3(0, 1, 1)), cfgHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+vec3 cfgBump(vec3 p, vec3 n, float h, float face) {
+  vec3 sx = dFdx(p); vec3 sy = dFdy(p);
+  vec3 r1 = cross(sy, n); vec3 r2 = cross(n, sx);
+  float det = dot(sx, r1) * face;
+  vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+  return normalize(abs(det) * n - g);
+}
+`;
+
+function surface<T extends THREE.MeshPhysicalMaterial>(mat: T, s: Surface): T {
+  const amp = { value: 1 };
+  (mat as SurfacedMaterial).userData.cfgAmp = amp;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.cfgAmp = amp;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCfgW;\nvarying vec3 vCfgN;')
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvCfgW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvCfgN = normalize(mat3(modelMatrix) * objectNormal);',
+      );
+    let frag = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform float cfgAmp;\n${GLSL_NOISE}`);
+    if (s.bump?.length) {
+      const terms = s.bump
+        .map(([a, f]) => `h += ${a.toExponential(3)} * cfgNoise(vCfgW * ${f.toFixed(1)}) * clamp(1.0 - px * ${(f * 2.2).toFixed(1)}, 0.0, 1.0);`)
+        .join('\n');
+      const bump = `{ float px = length(fwidth(vCfgW)); float h = 0.0;\n${terms}\nh *= cfgAmp; cfgH = h; normal = cfgBump(-vViewPosition, normal, h, faceDirection); }`;
+      frag = frag
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nfloat cfgH = 0.0;\n${bump}`)
+        .replace(
+          '#include <clearcoat_normal_fragment_maps>',
+          '#include <clearcoat_normal_fragment_maps>\n#ifdef USE_CLEARCOAT\nclearcoatNormal = cfgBump(-vViewPosition, clearcoatNormal, cfgH * 0.6, faceDirection);\n#endif',
+        );
+    }
+    if (s.mottle) {
+      const [ma, mf] = s.mottle;
+      frag = frag.replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        { float px = length(fwidth(vCfgW));
+          roughnessFactor = clamp(roughnessFactor * (1.0 + ${ma.toFixed(2)} * (cfgNoise(vCfgW * ${mf.toFixed(1)}) - 0.5) * clamp(1.0 - px * ${(mf * 2).toFixed(1)}, 0.0, 1.0)), 0.05, 1.0); }`,
+      );
+    }
+    if (s.turned) {
+      frag = frag.replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        { vec3 nW = normalize(vCfgN); float px = length(fwidth(vCfgW));
+          float ph = mix(vCfgW.x, length(vCfgW.yz), abs(nW.x));
+          float fine = sin(ph * 17950.0) * clamp(1.0 - px / 0.00009, 0.0, 1.0);
+          float band = (cfgNoise(vec3(ph * 900.0, 0.5, 0.5)) - 0.5) * clamp(1.0 - px / 0.0007, 0.0, 1.0);
+          roughnessFactor = clamp(roughnessFactor * (1.0 + ${(0.18 * s.turned).toFixed(2)} * fine + ${(0.22 * s.turned).toFixed(2)} * band), 0.05, 1.0); }`,
+      );
+    }
+    sh.fragmentShader = frag;
+  };
+  mat.customProgramCacheKey = () => `cfg-${s.key}`;
+  return mat;
+}
+
 /* ------------------------------------------------------------------ materials */
 
 function makeMaterials() {
@@ -199,38 +435,65 @@ function makeMaterials() {
   brushed.repeat.set(3, 1);
   const carbon = carbonTexture();
   const ripple = weldRippleTexture();
+  const stampTex = capStampTexture();
+  const stamp = stampTex.normal;
+  const stampColor = stampTex.color;
+  for (const t of [stamp, stampColor]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   const phys = (p: THREE.MeshPhysicalMaterialParameters) => new THREE.MeshPhysicalMaterial(p);
+  // forged yokes under satin powder coat: soft forging undulation plus a fine orange peel
+  const forging: Surface = { key: 'forged', bump: [[2.6e-4, 220], [1.4e-4, 760], [2.8e-5, 1700]], mottle: [0.42, 650] };
+  const peel: Surface = { key: 'peel', bump: [[1.3e-5, 1150], [4e-5, 90]] };
+  const moulded: Surface = { key: 'moulded', bump: [[1.2e-5, 2200], [6e-5, 300]] };
+  const turned: Surface = { key: 'turned', turned: 1 };
+  const decal = (map: THREE.Texture | null = null) =>
+    new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   return {
     brushed,
     carbon,
     ripple,
-    // real-part materials (GLB meshes carry no UVs: no maps, no anisotropy)
-    paint: phys({ color: 0x0b0b0c, metalness: 0.1, roughness: 0.48, clearcoat: 0.5, clearcoatRoughness: 0.26 }),
-    weld: phys({ color: 0x0b0b0c, metalness: 0.1, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.4, normalMap: ripple, normalScale: new THREE.Vector2(0.16, 0.16) }),
-    machined: phys({ color: 0xc9ccd1, metalness: 1, roughness: 0.22 }),
-    faced: phys({ color: 0xb7babf, metalness: 1, roughness: 0.3 }),
-    cup: phys({ color: 0xaeb1b6, metalness: 1, roughness: 0.27 }),
-    oxide: phys({ color: 0x34363a, metalness: 0.9, roughness: 0.32 }),
-    cross: phys({ color: 0x9a9da3, metalness: 1, roughness: 0.34 }),
-    zinc: phys({ color: 0xbfc2c4, metalness: 1, roughness: 0.46 }),
-    zincDark: phys({ color: 0x8a8d91, metalness: 1, roughness: 0.44 }),
+    stamp,
+    stampColor,
+    // real-part materials (GLB meshes carry no UVs: detail comes from surface())
+    // satin powder coat: a dielectric (no metalness), broad soft sheen, thin low-gloss top coat
+    paint: surface(phys({ color: 0x121315, metalness: 0, roughness: 0.46, clearcoat: 0.22, clearcoatRoughness: 0.34 }), forging),
+    weld: surface(phys({ color: 0x121315, metalness: 0, roughness: 0.46, clearcoat: 0.2, clearcoatRoughness: 0.36, normalMap: ripple, normalScale: new THREE.Vector2(0.38, 0.38) }), peel),
+    machined: surface(phys({ color: 0xc6c9ce, metalness: 1, roughness: 0.25 }), turned),
+    faced: surface(phys({ color: 0xb2b5ba, metalness: 1, roughness: 0.32 }), turned),
+    // caps are sprayed with the assembled shaft: dark semi-gloss so the chamfer and the clip still catch light
+    cup: surface(phys({ color: 0x2a2c30, map: stampColor, metalness: 0.45, roughness: 0.34, clearcoat: 0.25, clearcoatRoughness: 0.3, normalMap: stamp, normalScale: new THREE.Vector2(1.2, 1.2) }), { key: 'cup', bump: [[1.2e-5, 1500]] }),
+    // snap rings and small hardware: blued spring steel, a step brighter than the sprayed caps so the ring reads
+    oxide: surface(phys({ color: 0x303236, metalness: 0.9, roughness: 0.26 }), { key: 'oxide', bump: [[1e-5, 2000]] }),
+    // spot-faced seat round the bearing bores: machined, then sprayed thin with the shaft
+    spot: surface(phys({ color: 0x5c5f65, metalness: 0.9, roughness: 0.4 }), turned),
+    cross: phys({ color: 0xa6a9ae, metalness: 1, roughness: 0.32 }),
+    zinc: surface(phys({ color: 0xbcc0c3, metalness: 1, roughness: 0.34 }), { key: 'zinc', bump: [[8e-6, 2600]] }),
+    zincDark: surface(phys({ color: 0x8b8f94, metalness: 1, roughness: 0.46 }), { key: 'zincdark', bump: [[8e-6, 2600]] }),
     bronze: phys({ color: 0xb98a63, metalness: 1, roughness: 0.32 }),
-    seal: phys({ color: 0x0d0d0f, metalness: 0, roughness: 0.5 }),
-    rubberDisc: phys({ color: 0x1b1c1e, metalness: 0, roughness: 0.82, sheen: 0.3, sheenRoughness: 0.8, sheenColor: 0x2a2b2e }),
-    anodized: phys({ color: 0x1c1d21, metalness: 0.75, roughness: 0.36, clearcoat: 0.2, clearcoatRoughness: 0.4 }),
-    billetBare: phys({ color: 0xcfd2d6, metalness: 1, roughness: 0.45 }),
-    tube: phys({ color: 0x0f1012, metalness: 0.25, roughness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.35 }),
-    steel: phys({ color: 0xc3c6cb, metalness: 1, roughness: 0.34, roughnessMap: brushed, anisotropy: 0.5 }),
-    forged: phys({ color: 0x9a9ea5, metalness: 1, roughness: 0.42, roughnessMap: brushed }),
-    darkSteel: phys({ color: 0x5d6168, metalness: 1, roughness: 0.38, roughnessMap: brushed }),
-    blackOxide: phys({ color: 0x1b1c1f, metalness: 0.85, roughness: 0.42 }),
-    rubber: phys({ color: 0x1a1b1e, metalness: 0, roughness: 0.9, sheen: 0.25, sheenRoughness: 0.8, sheenColor: 0x2c2d30 }),
-    pu85: phys({ color: 0xff5b14, metalness: 0, roughness: 0.48, clearcoat: 0.25, clearcoatRoughness: 0.5 }),
-    pu95: phys({ color: 0xd9440c, metalness: 0, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.45 }),
+    seal: phys({ color: 0x0d0d0f, metalness: 0, roughness: 0.55 }),
+    rubberDisc: surface(phys({ color: 0x1a1b1d, metalness: 0, roughness: 0.84, sheen: 0.3, sheenRoughness: 0.8, sheenColor: 0x2a2b2e }), moulded),
+    // black anodised billet (JXB): satin, bead-blasted, soft broad highlights
+    anodized: surface(phys({ color: 0x17181b, metalness: 0.5, roughness: 0.44, clearcoat: 0.08, clearcoatRoughness: 0.5 }), { key: 'anod', bump: [[6e-6, 3000]] }),
+    // machined aluminium (Cardanic PU housing): turned band, bright but not chrome
+    billetBare: surface(phys({ color: 0xd3d6da, metalness: 1, roughness: 0.3 }), turned),
+    insert: phys({ color: 0x0f0f11, metalness: 0, roughness: 0.62 }),
+    tube: surface(phys({ color: 0x111214, metalness: 0, roughness: 0.4, clearcoat: 0.2, clearcoatRoughness: 0.32 }), peel),
+    steel: surface(phys({ color: 0xc3c6cb, metalness: 1, roughness: 0.3 }), turned),
+    forged: surface(phys({ color: 0x131416, metalness: 0, roughness: 0.5, clearcoat: 0.14, clearcoatRoughness: 0.42 }), forging),
+    darkSteel: surface(phys({ color: 0x5d6168, metalness: 1, roughness: 0.38 }), turned),
+    blackOxide: surface(phys({ color: 0x232427, metalness: 0.85, roughness: 0.42 }), { key: 'oxide', bump: [[1e-5, 2000]] }),
+    rubber: surface(phys({ color: 0x1c1d1f, metalness: 0, roughness: 0.9, sheen: 0.35, sheenRoughness: 0.85, sheenColor: 0x303134 }), moulded),
+    // cast polyurethane: saturated orange (kept below clipping so the tone mapper does not wash it to salmon)
+    // (not tone mapped: AgX washes a lit saturated orange to salmon; the PU in the photos is a deep cast orange)
+    pu85: phys({ color: 0xd9570b, metalness: 0, roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.3, toneMapped: false }),
+    pu95: phys({ color: 0xc23e08, metalness: 0, roughness: 0.38, clearcoat: 0.3, clearcoatRoughness: 0.3, toneMapped: false }),
+    puDeep: phys({ color: 0x5a1e04, metalness: 0, roughness: 0.6, toneMapped: false }),
+    splines: surface(phys({ color: 0x5e6167, metalness: 1, roughness: 0.52 }), { key: 'oxide', bump: [[1e-5, 2000]] }),
     billet: phys({ color: 0xc9ccd2, metalness: 1, roughness: 0.22, roughnessMap: brushed, anisotropy: 0.4 }),
     bracket: phys({ color: 0x17181b, metalness: 0.55, roughness: 0.5, clearcoat: 0.3 }),
-    accent: phys({ color: 0xff5b14, metalness: 0.1, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.25 }),
-    label: new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0, alphaTest: 0.5, transparent: false }),
+    accent: surface(phys({ color: 0xff5b14, metalness: 0, roughness: 0.42, clearcoat: 0.45, clearcoatRoughness: 0.3 }), { key: 'accent', bump: [[1.3e-5, 1150]] }),
+    label: decal(),
+    arrow: decal(),
+    etch: new THREE.MeshStandardMaterial({ color: 0xf2f3f5, emissive: 0x3a3b3d, roughness: 0.6, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   };
 }
 
@@ -240,22 +503,25 @@ function applyFinish(m: Mats, n: NormalizedShaft) {
   t.roughnessMap = null;
   t.color.set(0xffffff);
   const carbonLook = n.material === 'carbon' && (n.finish === 'carbon_clear' || n.finish === 'raw_clear');
+  const amp = (t as SurfacedMaterial).userData.cfgAmp;
+  if (amp) amp.value = carbonLook || n.finish === 'gloss_black' ? 0.15 : n.finish === 'raw_clear' ? 0.3 : 1;
   if (carbonLook) {
     Object.assign(t, { map: m.carbon, metalness: 0.15, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.035 });
   } else if (n.finish === 'gloss_black') {
     t.color.set(0x09090a);
-    Object.assign(t, { metalness: 0.15, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.03 });
+    Object.assign(t, { metalness: 0, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03 });
   } else if (n.finish === 'raw_clear') {
     t.color.set(n.material === 'aluminium' ? 0xc8ccd1 : n.material === 'chromoly' ? 0x8f949b : 0x7f8389);
     Object.assign(t, { metalness: 1, roughness: 0.3, roughnessMap: m.brushed, clearcoat: 1, clearcoatRoughness: 0.08 });
   } else {
+    // satin black powder coat
     t.color.set(0x111214);
-    Object.assign(t, { metalness: 0.3, roughness: 0.5, clearcoat: 0.55, clearcoatRoughness: 0.38 });
+    Object.assign(t, { metalness: 0, roughness: 0.4, clearcoat: 0.2, clearcoatRoughness: 0.32 });
   }
   t.needsUpdate = true;
   // yokes and weld beads are painted with the assembled shaft; bare metal tubes keep painted forgings
   const gloss = n.finish === 'gloss_black';
-  Object.assign(m.paint, gloss ? { roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 } : { roughness: 0.48, clearcoat: 0.5, clearcoatRoughness: 0.26 });
+  Object.assign(m.paint, gloss ? { roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 } : { roughness: 0.5, clearcoat: 0.14, clearcoatRoughness: 0.42 });
   const w = m.weld;
   // carbon tubes are bonded to their steel ends: a smooth collar instead of a rippled weld bead
   const bonded = n.material === 'carbon';
@@ -267,8 +533,8 @@ function applyFinish(m: Mats, n: NormalizedShaft) {
     w.color.copy(t.color);
     Object.assign(w, { metalness: 1, roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.2 });
   } else {
-    w.color.set(gloss ? 0x09090a : 0x0b0b0c);
-    Object.assign(w, { metalness: 0.1, roughness: gloss ? 0.32 : 0.55, clearcoat: gloss ? 1 : 0.3, clearcoatRoughness: gloss ? 0.08 : 0.4 });
+    w.color.set(gloss ? 0x09090a : 0x121315);
+    Object.assign(w, { metalness: 0, roughness: gloss ? 0.3 : 0.48, clearcoat: gloss ? 1 : 0.14, clearcoatRoughness: gloss ? 0.08 : 0.4 });
   }
 }
 
@@ -279,6 +545,7 @@ function glbMaterial(m: Mats, name: string): THREE.Material | null {
   if (s.includes('steel_machined')) return m.machined;
   if (s.includes('steel_faced')) return m.faced;
   if (s.includes('steel_cup')) return m.cup;
+  if (s.includes('steel_spot')) return m.spot;
   if (s.includes('steel_cross')) return m.cross;
   if (s.includes('black_oxide') || s.includes('steel_cast')) return m.oxide;
   if (s.includes('zinc_dark')) return m.zincDark;
@@ -291,8 +558,7 @@ function glbMaterial(m: Mats, name: string): THREE.Material | null {
   return null;
 }
 
-const supportMat = (m: Mats, s: SupportType | undefined) =>
-  s === 'cardanic_pu' ? m.pu85 : s === 'cardanic_pu95' ? m.pu95 : m.rubber;
+const supportMat = (m: Mats, s: SupportType | undefined) => (s === 'cardanic_pu' ? m.pu85 : s === 'cardanic_pu95' ? m.pu95 : m.rubber);
 
 /* ------------------------------------------------------------------ procedural stand-ins */
 
@@ -557,49 +823,28 @@ function buildFlexEnd(M: Mats): Measured {
   return { root: b.g, len: t + 0.008, weldR };
 }
 
-function buildCenter(M: Mats, joint: JointType, support: SupportType | undefined, accent: boolean): Measured {
+/** Procedural centre section for joints without a GLB (CV, double cardan, flex disc): stub, bearing, joint core. */
+function buildCenter(M: Mats, joint: JointType): Measured {
   const b = new PB(M);
   const weldR = 0.03;
+  const tS = 0.06;
   b.lathe(
     [
       [0, 0],
       [0, weldR],
       [0.012, weldR],
-      [0.016, 0.022],
-      [0.07, 0.022],
-      [0.072, 0],
+      [0.022, 0.022],
+      [0.09, 0.022],
+      [0.092, 0],
     ],
-    M.steel,
+    M.forged,
   );
-  const tS = 0.04;
-  b.ring(tS - 0.011, tS + 0.011, 0.02, 0.027, M.steel, 0.001);
-  if (support === 'jxb') {
-    b.ring(tS - 0.019, tS + 0.019, 0.027, 0.05, M.rubber, 0.003);
-    b.ring(tS - 0.02, tS + 0.02, 0.05, 0.07, accent ? M.accent : M.billet, 0.004);
-    b.box(0.04, 0.028, 0.18, tS, 0.08, 0, accent ? M.accent : M.billet, 0.004);
-  } else {
-    const mat = supportMat(M, support);
-    b.lathe(
-      [
-        [tS - 0.017, 0.027],
-        [tS - 0.017, 0.056],
-        [tS - 0.012, 0.062],
-        [tS + 0.012, 0.062],
-        [tS + 0.017, 0.056],
-        [tS + 0.017, 0.027],
-        [tS - 0.017, 0.027],
-      ],
-      mat,
-    );
-    const br = accent ? M.accent : M.bracket;
-    b.ring(tS - 0.02, tS + 0.02, 0.062, 0.066, br, 0.0015);
-    for (const z of [-0.03, 0.03]) b.box(0.04, 0.024, 0.012, tS, 0.075, z, br, 0.002);
-    b.box(0.044, 0.006, 0.2, tS, 0.088, 0, br, 0.002);
-    for (const z of [-0.08, 0.08]) b.cyl(0.0075, 0.006, 'y', tS, 0.094, z, M.blackOxide, 6);
-  }
+  // sealed bearing on the stub; the carrier round it is added by the scene at its own size
+  b.ring(tS - 0.011, tS + 0.011, 0.0215, 0.031, M.machined, 0.0008);
+  b.ring(tS - 0.0112, tS - 0.0102, 0.024, 0.029, M.seal, 0.0003);
   // joint core, scaled by series for U-joints
   const core = new PB(M);
-  let tc = 0.112;
+  const tc = 0.13;
   let after = 0.04;
   if (isUJ(joint)) ujointCore(core, 0);
   else if (joint === 'double_cardan') {
@@ -608,7 +853,7 @@ function buildCenter(M: Mats, joint: JointType, support: SupportType | undefined
     ujointCore(core, 0.116);
     after = 0.156;
   } else if (joint === 'cv') {
-    core.disk(-0.024, 0.024, 0.062, M.steel, 0.003);
+    core.disk(-0.024, 0.024, 0.062, M.zincDark, 0.003);
     core.bolts(6, 0.05, 0.024, M.blackOxide, Math.PI / 6);
     core.lathe(
       [
@@ -643,11 +888,332 @@ function buildCenter(M: Mats, joint: JointType, support: SupportType | undefined
   b.g.scale.x = -1; // authored toward -X, the center part extends +X
   const w = new THREE.Group();
   w.add(b.g);
-  tc = tc + 0; // joint center from the front weld
-  return { root: w, len: 0, span, weldR, weldR2: 0.03, jointAt: tc };
+  return { root: w, len: 0, span, weldR, weldR2: 0.03, jointAt: tc, bearingAt: tS, bearingR: 0.031, stubR: 0.022 };
+}
+
+/* ------------------------------------------------------------------ option-driven hardware */
+
+/** Mirrors a geometry through z = 0 and keeps it front facing (winding and normals fixed). */
+function mirrorZ(geo: THREE.BufferGeometry) {
+  geo.scale(1, 1, -1);
+  const idx = geo.getIndex();
+  if (idx) {
+    for (let i = 0; i < idx.count; i += 3) {
+      const t = idx.getX(i + 1);
+      idx.setX(i + 1, idx.getX(i + 2));
+      idx.setX(i + 2, t);
+    }
+    idx.needsUpdate = true;
+  } else {
+    for (const name of Object.keys(geo.attributes)) {
+      const a = geo.getAttribute(name) as THREE.BufferAttribute;
+      for (let i = 0; i < a.count; i += 3)
+        for (let c = 0; c < a.itemSize; c++) {
+          const t = a.getComponent(i + 1, c);
+          a.setComponent(i + 1, c, a.getComponent(i + 2, c));
+          a.setComponent(i + 2, c, t);
+        }
+      a.needsUpdate = true;
+    }
+  }
+  const nor = geo.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  if (nor) {
+    for (let i = 0; i < nor.count; i++) nor.setZ(i, -nor.getZ(i));
+    nor.needsUpdate = true;
+  }
+  return geo;
+}
+
+/**
+ * Horizontal mounting ear (thickness along Y, top face at yTop) reaching sideways to a hole at |z| = zHole, plus the
+ * concave fillet web that blends it into a housing of radius R. side = +1 / -1 picks the +Z / -Z ear. All mm.
+ */
+function earGeometries(R: number, yTop: number, thick: number, width: number, zStart: number, zHole: number, endR: number, holeR: number, side: 1 | -1, slot = 0, square = false, fillet = 8) {
+  const k = MM;
+  const hw = width / 2;
+  const plate = mmShape((s) => {
+    if (square) {
+      const zEnd = zHole + endR;
+      const c = 5;
+      s.moveTo(-hw * k, zStart * k);
+      s.lineTo(hw * k, zStart * k);
+      s.lineTo(hw * k, (zEnd - c) * k);
+      s.quadraticCurveTo(hw * k, zEnd * k, (hw - c) * k, zEnd * k);
+      s.lineTo((-hw + c) * k, zEnd * k);
+      s.quadraticCurveTo(-hw * k, zEnd * k, -hw * k, (zEnd - c) * k);
+      s.lineTo(-hw * k, zStart * k);
+    } else {
+      s.moveTo(-hw * k, zStart * k);
+      s.lineTo(hw * k, zStart * k);
+      s.lineTo(hw * k, zHole * k);
+      s.absarc(0, zHole * k, hw * k, 0, Math.PI, false);
+      s.lineTo(-hw * k, zStart * k);
+    }
+    const h = new THREE.Path();
+    if (slot > 0) {
+      h.moveTo(holeR * k, (zHole - slot / 2) * k);
+      h.lineTo(holeR * k, (zHole + slot / 2) * k);
+      h.absarc(0, (zHole + slot / 2) * k, holeR * k, 0, Math.PI, false);
+      h.lineTo(-holeR * k, (zHole - slot / 2) * k);
+      h.absarc(0, (zHole - slot / 2) * k, holeR * k, Math.PI, Math.PI * 2, false);
+    } else h.absarc(0, zHole * k, holeR * k, 0, Math.PI * 2, false);
+    s.holes.push(h);
+  });
+  const pg = plateGeo(plate, thick, 0.8);
+  pg.rotateX(Math.PI / 2); // shape (x, z) -> world (x, -depth, z)
+  pg.translate(0, yTop * k, 0);
+  // fillet web between the ear's top face and the housing (cross-section in Z-Y, extruded along X)
+  const yc = yTop + fillet;
+  const zc = Math.sqrt(Math.max((R + fillet) ** 2 - yc * yc, 1));
+  const tz = (zc * R) / (R + fillet);
+  const ty = (yc * R) / (R + fillet);
+  const zIn = Math.sqrt(Math.max(R * R - yTop * yTop, 1)) - 5;
+  const web = mmShape((s) => {
+    s.moveTo(zIn * k, yTop * k);
+    s.lineTo(zc * k, yTop * k);
+    const a0 = -Math.PI / 2;
+    let a1 = Math.atan2(ty - yc, tz - zc);
+    if (a1 > a0) a1 -= Math.PI * 2; // sweep through the side facing the corner
+    for (let i = 1; i <= 8; i++) {
+      const a = a0 + ((a1 - a0) * i) / 8;
+      s.lineTo((zc + fillet * Math.cos(a)) * k, (yc + fillet * Math.sin(a)) * k);
+    }
+    s.lineTo((tz - 5) * k, (ty - 5) * k);
+    s.lineTo(zIn * k, (yTop + 0.5) * k);
+  });
+  const wg = plateGeo(web, width - 1, 0);
+  // shape (z, y) extruded along +Z: map (a, b, d) -> (x = d, y = b, z = a)
+  const pos = wg.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const a = pos.getX(i);
+    const b = pos.getY(i);
+    const d = pos.getZ(i);
+    pos.setXYZ(i, d - (width - 1) * k * 0.5, b, a);
+  }
+  // that swap is a reflection: flip the winding back
+  const idx = wg.getIndex();
+  if (idx) {
+    for (let i = 0; i < idx.count; i += 3) {
+      const t = idx.getX(i + 1);
+      idx.setX(i + 1, idx.getX(i + 2));
+      idx.setX(i + 2, t);
+    }
+  } else {
+    const uv = wg.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i += 3) {
+      const t = [pos.getX(i + 1), pos.getY(i + 1), pos.getZ(i + 1)];
+      pos.setXYZ(i + 1, pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2));
+      pos.setXYZ(i + 2, t[0], t[1], t[2]);
+      if (uv) {
+        const u = [uv.getX(i + 1), uv.getY(i + 1)];
+        uv.setXY(i + 1, uv.getX(i + 2), uv.getY(i + 2));
+        uv.setXY(i + 2, u[0], u[1]);
+      }
+    }
+  }
+  const wgs = toCreasedNormals(wg, THREE.MathUtils.degToRad(20));
+  wg.dispose();
+  if (side < 0) {
+    mirrorZ(pg);
+    mirrorZ(wgs);
+  }
+  return [pg, wgs];
+}
+
+/**
+ * Centre-support carrier round a bearing at x = 0 (shaft axis X), built at its real size whatever the joint series.
+ *  - jxb: black anodised billet ring, laser-etched face, recessed black split insert, stepped boot toward the front
+ *    tube, two drilled ears low on the sides, a set screw (bmw-m3-g80 / jxb photos)
+ *  - cardanic_pu / pu95: machined aluminium band, orange PU insert with a face lip and a raised collar, flat bar tabs
+ *    with slotted holes (pu-bmw photo); orange powder coat when accented
+ *  - oem_rubber: rubber donut in a pressed steel ring with a stamped zinc hat bracket and stiffened ears
+ * boreR: outer radius of the bearing race (m); stubR: radius of the shaft in front of it (m).
+ */
+function buildCarrier(M: Mats, support: SupportType | undefined, accent: boolean, boreR: number, stubR: number, etch: THREE.Texture | null) {
+  const g = new THREE.Group();
+  const rb = Math.max(34, boreR / MM + 0.6);
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, shadow = true) => {
+    const m = mesh(geo, mat, shadow);
+    g.add(m);
+    return m;
+  };
+  if (support === 'jxb') {
+    const Ro = 58;
+    const Ri = 47;
+    const housing = accent ? M.accent : M.anodized;
+    add(latheX(filleted([[-18, Ri + 0.8], [-18, Ro - 1.4], [-16.6, Ro], [16.6, Ro], [18, Ro - 1.4], [18, Ri + 0.8], [17.2, Ri], [-17.2, Ri]], 0.9, 2, true), 96), housing);
+    // recessed black split insert round the bearing
+    add(latheX([[16.5, rb], [-15.6, rb], [-16.4, rb + 0.8], [-16.4, Ri - 0.5], [16.5, Ri - 0.5], [16.5, rb]], 72), M.insert);
+    for (const sgn of [1, -1]) {
+      const split = new THREE.BoxGeometry(0.0007, 0.0007, (Ri - rb - 1) * MM);
+      split.translate(-16.45 * MM, 0, sgn * ((Ri + rb) / 2) * MM);
+      add(split, M.seal, false);
+    }
+    // stepped boot from the insert toward the front tube
+    const r0 = Math.max(rb + 5, 40);
+    const r1 = Math.max(stubR / MM + 1.5, 20);
+    const steps = 3;
+    const pts: [number, number][] = [[-15, r1 - 1.5], [-15, r0 - 1]];
+    let x = -16.5;
+    for (let i = 0; i < steps; i++) {
+      const r = r0 - ((r0 - r1) * i) / steps;
+      const rn = r0 - ((r0 - r1) * (i + 1)) / steps;
+      pts.push([x, r], [x - 5.2, r], [x - 6, rn + 0.6]);
+      x -= 6;
+    }
+    pts.push([x - 2.5, r1], [x - 3, r1 - 1.5]);
+    // traverse clockwise: reverse the list (it was built from the carrier outward)
+    add(latheX(filleted(pts.reverse(), 0.5, 2), 72), M.insert);
+    // ears low on both sides, drilled with big mounting eyes
+    for (const side of [1, -1] as const) for (const geo of earGeometries(Ro, -0.6 * Ro + 3.5, 7, 32, 36, 76, 16, 8.4, side, 0, false, 9)) add(geo, housing);
+    // set screw in the band
+    const ss = new THREE.CylinderGeometry(2.6 * MM, 2.6 * MM, 1.4 * MM, 16);
+    const ssm = add(ss, M.blackOxide, false);
+    const a = 0.55;
+    ssm.position.set(6 * MM, Math.cos(a) * (Ro - 0.3) * MM, Math.sin(a) * (Ro - 0.3) * MM);
+    ssm.rotation.x = a;
+    if (etch) {
+      const ring = new THREE.RingGeometry(49.2 * MM, 56 * MM, 96, 1).rotateY(-Math.PI / 2).translate(-18.06 * MM, 0, 0);
+      const mat = M.etch.clone();
+      mat.map = etch;
+      const em = add(ring, mat, false);
+      em.userData.ownMaterial = true;
+    }
+  } else if (support === 'cardanic_pu' || support === 'cardanic_pu95') {
+    const Ro = 60;
+    const housing = accent ? M.accent : M.billetBare;
+    add(latheX(filleted([[-22, 51], [-22, 59.2], [-21.2, Ro], [-3, Ro], [-2.4, 59.4], [2.4, 59.4], [3, Ro], [21.2, Ro], [22, 59.2], [22, 51], [21.4, 50.2], [-21.4, 50.2]], 0.6, 2, true), 96), housing);
+    // orange insert: lip over the housing face, recess, raised collar round the bearing
+    add(
+      latheX(
+        filleted(
+          [[21.6, rb], [-31.2, rb], [-32, rb + 0.9], [-32, 38.6], [-31.2, 39.4], [-9, 39.4], [-9, 48.6], [-23, 48.6], [-23, 58.6], [-22.4, 59.2], [-22, 59.2], [-22, 50.6], [21.6, 50.6]],
+          1.1,
+          3,
+          true,
+        ),
+        96,
+      ),
+      supportMat(M, support),
+    );
+    // the channel between the face lip and the raised sleeve sits in shadow
+    add(latheX([[-9.05, 39.6], [-9.05, 48.4], [-9.8, 48.4], [-9.8, 39.6], [-9.05, 39.6]], 96), M.puDeep, false);
+    add(latheX([[-9.1, 39.45], [-16, 39.45], [-16, 39.3], [-9.1, 39.3], [-9.1, 39.45]], 96), M.puDeep, false);
+    for (const side of [1, -1] as const) for (const geo of earGeometries(Ro, -Ro + 5.2, 5.2, 38, 20, 80, 10, 4.6, side, 9, true, 10)) add(geo, housing);
+  } else {
+    // OEM: rubber donut, pressed steel ring, stamped hat bracket with ears at the centre line
+    add(latheX(filleted([[19, rb], [-19, rb], [-20, rb + 1.5], [-20, 38], [-15, 43], [-15, 49], [-20, 53], [-20, 55.5], [20, 55.5], [20, 53], [15, 49], [15, 43], [20, 38], [20, rb + 1.5]], 1.2, 2, true), 72), M.rubber);
+    add(latheX([[-20.8, 54.4], [-20.8, 57.2], [-20, 58], [20, 58], [20.8, 57.2], [20.8, 54.4], [20, 54.4], [20, 57], [-20, 57], [-20, 54.4], [-20.8, 54.4]], 96), M.zinc);
+    // stamped steel arch over the donut with two pressed ribs, legs descending past the centre line to outboard
+    // feet with slotted holes, folded edges and corner gussets (the OEM bracket shape, in zinc-plated sheet)
+    add(latheX([[-17, 58], [-17, 61], [17, 61], [17, 58], [-17, 58]], 96, Math.PI, Math.PI), M.zinc);
+    for (const rx of [-8.5, 8.5]) add(latheX(filleted([[rx - 2.6, 60.6], [rx - 1.6, 62.6], [rx + 1.6, 62.6], [rx + 2.6, 60.6]], 0.8, 2), 96, Math.PI, Math.PI), M.zinc);
+    const footY = -40;
+    for (const side of [1, -1] as const) {
+      const leg = new RoundedBoxGeometry(34 * MM, (0 - footY) * MM, 2.8 * MM, 1, 0.6 * MM);
+      leg.translate(0, (footY / 2) * MM, side * 59.6 * MM);
+      add(leg, M.zinc);
+      for (const ex of [-1, 1]) {
+        const edge = new RoundedBoxGeometry(1.6 * MM, (0 - footY) * MM, 5 * MM, 1, 0.5 * MM);
+        edge.translate(ex * 16.4 * MM, (footY / 2) * MM, side * 62 * MM);
+        add(edge, M.zinc);
+      }
+      const [pg] = earGeometries(60.6, footY + 1.4, 2.8, 42, 58, 84, 11, 5.8, side, 4, true, 6);
+      add(pg, M.zinc);
+      for (const ex of [-1, 1]) {
+        const gus = mmShape((sh) => {
+          sh.moveTo(0, 0);
+          sh.lineTo(11 * MM, 0);
+          sh.lineTo(0, 11 * MM);
+          sh.lineTo(0, 0);
+        });
+        const gg = plateGeo(gus, 1.6, 0.3);
+        gg.rotateY(side > 0 ? -Math.PI / 2 : Math.PI / 2);
+        gg.translate(ex * 12 * MM, (footY + 1.4) * MM, side * 61 * MM);
+        add(gg, M.zinc, false);
+      }
+    }
+  }
+  return g;
+}
+
+/** Thin decal patch wrapped on a cylinder of radius R: u runs along +X over len, v round the axis over arc (rad). */
+function wrapPatch(R: number, len: number, arc: number, phase: number, flipU = false) {
+  const nu = 6;
+  const nv = 16;
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let j = 0; j <= nv; j++) {
+    const a = phase - arc / 2 + (arc * j) / nv;
+    const y = Math.cos(a);
+    const z = Math.sin(a);
+    for (let i = 0; i <= nu; i++) {
+      pos.push((i / nu - 0.5) * len, y * R, z * R);
+      nor.push(0, y, z);
+      uv.push(flipU ? 1 - i / nu : i / nu, 1 - j / nv);
+    }
+  }
+  for (let j = 0; j < nv; j++)
+    for (let i = 0; i < nu; i++) {
+      const a = j * (nu + 1) + i;
+      const b = a + nu + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  return geo;
 }
 
 /* ------------------------------------------------------------------ GLB library */
+
+/**
+ * Draws the painted neck of a GLB part down to the tube where its weld is bigger than the tube (a 1410 yoke on an
+ * 89 mm tube is made for that tube; the tube is never swaged up). necks: weld x in the part frame, the direction into
+ * the part, and the radial factor at the weld; blended out over L1. Works on a copy of the geometry.
+ */
+function fitNecks(obj: THREE.Object3D, necks: { x: number; dir: 1 | -1; f: number }[], L1 = 0.036) {
+  obj.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
+  const rel = new THREE.Matrix4();
+  const relInv = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  obj.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !/^paint/i.test(String(m.userData.glbMaterial ?? ''))) return;
+    rel.multiplyMatrices(inv, m.matrixWorld);
+    relInv.copy(rel).invert();
+    const geo = m.geometry.clone();
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    let changed = false;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(rel);
+      let k = 1;
+      for (const n of necks) {
+        const d = (v.x - n.x) * n.dir;
+        if (d > -0.003 && d < L1) k *= 1 + (n.f - 1) * smoother(1 - Math.max(0, d) / L1);
+      }
+      if (Math.abs(k - 1) > 1e-6) {
+        v.y *= k;
+        v.z *= k;
+        v.applyMatrix4(relInv);
+        pos.setXYZ(i, v.x, v.y, v.z);
+        changed = true;
+      }
+    }
+    if (changed) {
+      pos.needsUpdate = true;
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+      m.geometry = geo;
+      m.userData.ownGeometry = true;
+    } else geo.dispose();
+  });
+}
 
 function radiusNear(root: THREE.Object3D, x0: number, tol = 0.006) {
   let best = 0;
@@ -664,6 +1230,18 @@ function radiusNear(root: THREE.Object3D, x0: number, tol = 0.006) {
     }
   });
   return best;
+}
+
+/** Sets every normal of a planar primitive to its mean direction snapped to the nearest axis (machined faces). */
+function flattenNormals(geo: THREE.BufferGeometry) {
+  const n = geo.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  if (!n) return;
+  const avg = new THREE.Vector3();
+  for (let i = 0; i < n.count; i++) avg.x += n.getX(i), (avg.y += n.getY(i)), (avg.z += n.getZ(i));
+  const ax = Math.abs(avg.x) >= Math.max(Math.abs(avg.y), Math.abs(avg.z)) ? new THREE.Vector3(Math.sign(avg.x), 0, 0) : avg.normalize();
+  const flat = new THREE.Float32BufferAttribute(n.count * 3, 3);
+  for (let i = 0; i < n.count; i++) flat.setXYZ(i, ax.x, ax.y, ax.z);
+  geo.setAttribute('normal', flat);
 }
 
 /** First positive numeric glTF extra with that key anywhere in the part. */
@@ -722,6 +1300,7 @@ class PartLibrary {
           const src = m.material as THREE.Material;
           m.userData.glbMaterial = src.name;
           m.material = glbMaterial(this.mats, src.name) ?? src;
+          if (/steel_faced/i.test(src.name)) flattenNormals(m.geometry);
         }
       });
       const center = file === 'center_bearing';
@@ -729,13 +1308,25 @@ class PartLibrary {
       const weldMm = findExtraMm(root, 'weld_r_mm');
       const weld2Mm = findExtraMm(root, 'weld_r2_mm');
       const span = center ? (lenMm ? lenMm / 1000 : Math.max(box.max.x, 0.05)) : undefined;
+      const jointMm = findExtraMm(root, 'joint_at_mm');
+      const bearingMm = findExtraMm(root, 'bearing_at_mm');
+      // the exported tip (mm, negative toward -X) covers hardware the viewer adds itself (slip barrel, CV race)
+      let tipMm = 0;
+      root.traverse((o) => {
+        const v = Number((o.userData as Record<string, unknown>)?.tip_mm);
+        if (Number.isFinite(v) && Math.abs(v) > Math.abs(tipMm)) tipMm = v;
+      });
       const m: Measured = {
         root,
-        len: center ? 0 : Math.max(-box.min.x, 0.01),
+        len: center ? 0 : Math.max(-box.min.x, tipMm < 0 ? -tipMm / 1000 : 0, 0.01),
         weldR: weldMm ? weldMm / 1000 : radiusNear(root, 0) || 0.031,
         span,
         weldR2: center ? (weld2Mm ? weld2Mm / 1000 : radiusNear(root, span!) || 0.031) : undefined,
-        jointAt: center ? span! / 2 : undefined,
+        jointAt: center ? (jointMm ? jointMm / 1000 : span! / 2) : undefined,
+        bearingAt: center ? (bearingMm ? bearingMm / 1000 : span! * 0.4) : undefined,
+        bearingR: center ? (findExtraMm(root, 'bearing_r_mm') ?? 33.4) / 1000 : undefined,
+        stubR: center ? (findExtraMm(root, 'stub_r_mm') ?? 20) / 1000 : undefined,
+        extras: Object.fromEntries(STATION_KEYS.map((k) => [k, findExtraMm(root, k)]).filter(([, v]) => v !== undefined)),
       };
       this.state.set(file, m);
       this.onLoaded();
@@ -747,21 +1338,27 @@ class PartLibrary {
 
 /* ------------------------------------------------------------------ tube */
 
-/** Tube run from weld to weld: a short parallel neck at each end, then a swage to the full diameter. */
+/**
+ * Tube run from weld to weld. Where the tube is bigger than the part at the weld it is reduced like the photographed
+ * shafts: a parallel neck at the weld, then a swaged taper with rounded shoulders up to the full diameter.
+ */
 function tubeGeometry(len: number, R: number, rA: number, rB: number) {
   const pts: THREE.Vector2[] = [];
-  const neckA = Math.abs(R - rA) > 0.0008 ? 0.01 : 0.002;
-  const neckB = Math.abs(R - rB) > 0.0008 ? 0.01 : 0.002;
-  const swA = Math.min(len * 0.32 - neckA, Math.max(0.02, Math.abs(R - rA) * 6));
-  const swB = Math.min(len * 0.32 - neckB, Math.max(0.02, Math.abs(R - rB) * 6));
+  const dA = Math.abs(R - rA);
+  const dB = Math.abs(R - rB);
+  const neck = (d: number) => (d > 0.0008 ? Math.min(len * 0.12, Math.max(0.016, R * 0.42)) : 0.002);
+  const neckA = neck(dA);
+  const neckB = neck(dB);
+  const swA = Math.max(0.004, Math.min(len * 0.3 - neckA, Math.max(0.02, dA * 3.4)));
+  const swB = Math.max(0.004, Math.min(len * 0.3 - neckB, Math.max(0.02, dB * 3.4)));
   pts.push(new THREE.Vector2(0.0004, 0), new THREE.Vector2(rA, 0));
-  for (let i = 0; i <= 12; i++) {
-    const u = i / 12;
-    pts.push(new THREE.Vector2(rA + (R - rA) * smoother(u), neckA + swA * u));
+  for (let i = 0; i <= 16; i++) {
+    const u = i / 16;
+    pts.push(new THREE.Vector2(rA + (R - rA) * shoulder(u, 0.2), neckA + swA * u));
   }
-  for (let i = 0; i <= 12; i++) {
-    const u = i / 12;
-    pts.push(new THREE.Vector2(R + (rB - R) * smoother(u), len - neckB - swB + swB * u));
+  for (let i = 0; i <= 16; i++) {
+    const u = i / 16;
+    pts.push(new THREE.Vector2(R + (rB - R) * shoulder(u, 0.2), len - neckB - swB + swB * u));
   }
   pts.push(new THREE.Vector2(rB, len), new THREE.Vector2(0.0004, len));
   const segs = 80;
@@ -783,24 +1380,37 @@ function tubeGeometry(len: number, R: number, rA: number, rB: number) {
 }
 
 /**
- * Circumferential weld bead where a tube meets a part (centred on the weld at x = 0, the part on the -X side).
- * r = tube radius at the weld; the bead rises from the part's neck (about 2 mm under r) over the joint onto the tube.
+ * Narrow painted weld bead where a tube meets a part (centred on the weld at x = 0, the part on the -X side).
+ * r = tube radius at the weld; the bead rises from the part's neck over the joint onto the tube.
  */
 function beadGeometry(r: number) {
   const pts: THREE.Vector2[] = [];
-  const w = 0.0042;
-  const top = r + 0.0018;
+  const w = 0.0036;
+  const top = r + 0.0015;
   const N = 14;
-  pts.push(new THREE.Vector2(r - 0.0034, -w));
+  pts.push(new THREE.Vector2(r - 0.003, -w));
   for (let i = 0; i <= N; i++) {
     const t = i / N;
-    const base = r - 0.0024 + 0.0022 * t;
+    const base = r - 0.002 + 0.0018 * t;
     // soft toes: the bead flows into the yoke neck and the tube instead of standing up as a collar
-    pts.push(new THREE.Vector2(base + (top - base) * Math.pow(Math.sin(Math.PI * t), 1.15), -w + 2 * w * t));
+    pts.push(new THREE.Vector2(base + (top - base) * Math.pow(Math.sin(Math.PI * t), 1.2), -w + 2 * w * t));
   }
-  pts.push(new THREE.Vector2(r - 0.0012, w));
-  const geo = new THREE.LatheGeometry(pts, 96);
+  pts.push(new THREE.Vector2(r - 0.001, w));
+  const geo = new THREE.LatheGeometry(pts, 128);
   geo.rotateZ(-Math.PI / 2);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const wob = (a: number) => Math.sin(a * 5 + 1.3) * 0.5 + Math.sin(a * 11 + 0.4) * 0.3 + Math.sin(a * 23 + 2.1) * 0.2;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const rr = Math.hypot(y, z);
+    const crown = Math.max(0, Math.min(1, (rr - (r - 0.0006)) / 0.0019));
+    if (crown <= 0) continue;
+    const a = Math.atan2(z, y);
+    const k = 1 + (0.00022 * wob(a) * crown) / rr;
+    pos.setXYZ(i, pos.getX(i) + 0.00045 * Math.sin(a * 3 + 0.7) * crown, y * k, z * k);
+  }
+  geo.computeVertexNormals();
   return geo;
 }
 
@@ -818,13 +1428,34 @@ type Layout = {
   joints: number[];
   cR1: number[];
   cR2: number[];
+  bearings: number[];
+  /** in-tube slip: start from the front face and span (m), 0 span = none */
+  slipAt: number;
+  slipSpan: number;
 };
 
-type Slot = { sig: string; obj: THREE.Object3D; m: Measured; pop: number; baseScale: THREE.Vector3; mirror: boolean };
+type Slot = {
+  sig: string;
+  obj: THREE.Object3D;
+  m: Measured;
+  pop: number;
+  baseScale: THREE.Vector3;
+  mirror: boolean;
+  /** option-driven hardware inside the holder (CV pattern, slip barrel), rebuilt when its signature changes */
+  extra?: { sig: string; obj: THREE.Object3D };
+  /** centre carrier: lives in the shaft group at its real size, placed at the bearing station */
+  carrier?: { sig: string; obj: THREE.Object3D };
+  /** radial reach of the part (m, scaled), for framing */
+  reach: number;
+  /** tube radius at the weld(s) after neck fitting (m, scaled) */
+  weldR: number;
+  weldR2: number;
+};
 
 /**
- * Product-studio environment for reflections: dark room, a long overhead softbox along the shaft (the streak on the
- * tube and the yokes), a key box front left, a dim fill right and thin rim strips behind.
+ * Product-studio environment for reflections: a dark room with ONE long overhead strip along the shaft (the streak on
+ * the tube, as in the workshop photos), a cool strip behind for the rim, a soft frontal card and two dim side strips
+ * for the vertical faces of flanges and carriers.
  */
 function studioEnvironment() {
   const env = new THREE.Scene();
@@ -832,16 +1463,16 @@ function studioEnvironment() {
   const mats: THREE.Material[] = [];
   const room = new THREE.BoxGeometry(14, 8, 14);
   geos.push(room);
-  const wall = new THREE.MeshBasicMaterial({ color: 0x17181b, side: THREE.BackSide });
+  const wall = new THREE.MeshBasicMaterial({ color: 0x1b1c1f, side: THREE.BackSide });
   mats.push(wall);
   const r = new THREE.Mesh(room, wall);
   r.position.y = 2.5;
   env.add(r);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshBasicMaterial({ color: 0x0b0b0c }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshBasicMaterial({ color: 0x242528 }));
   geos.push(floor.geometry);
   mats.push(floor.material);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -1.4;
+  floor.position.y = -1.2;
   env.add(floor);
   const panel = (w: number, h: number, k: number, pos: [number, number, number], color = 0xffffff) => {
     const g = new THREE.PlaneGeometry(w, h);
@@ -853,12 +1484,14 @@ function studioEnvironment() {
     p.lookAt(0, 0, 0);
     env.add(p);
   };
-  panel(8, 1.1, 7, [0, 5, 0.9]);
-  panel(2.6, 2.2, 4.2, [-4.2, 2.6, 4.4]);
-  panel(2.8, 1.6, 1.4, [4.6, 1.4, 3.8], 0xfff2e6);
-  panel(7, 0.3, 5, [0, 2.4, -5.2], 0xe4ecff);
-  panel(0.35, 3.2, 3, [-6, 1.6, -1.2]);
-  panel(0.35, 3.2, 3, [6, 1.6, -1.2]);
+  panel(10, 0.55, 13, [0, 4.6, 1.1]); // the long overhead strip
+  panel(12, 7, 0.32, [0, 6.4, -1.5]); // dim ceiling bounce
+  panel(9, 0.32, 4.2, [0, 1.5, -5.4], 0xdfe8ff); // cool rim strip behind
+  panel(6.5, 2.6, 1.7, [0.4, 1.0, 5.8], 0xfaf7f2); // soft frontal card (machined faces and zinc read as metal)
+  panel(2.4, 3.2, 1.6, [-6.2, 1.2, 1.4]); // side cards for flange and carrier faces
+  panel(2.4, 3.2, 1.6, [6.2, 1.2, 1.4]);
+  panel(3.4, 2.2, 1.9, [-5.6, -0.2, -3.6]); // low back cards: machined mating faces seen from the front read as metal
+  panel(3.4, 2.2, 1.9, [5.6, -0.2, -3.6]);
   return {
     env,
     dispose() {
@@ -882,7 +1515,7 @@ function contactShadow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, floorY
   const group = new THREE.Group();
   group.position.y = floorY + 0.0006;
   const geo = new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2);
-  const planeMat = new THREE.MeshBasicMaterial({ map: target.texture, transparent: true, opacity: 0.9, depthWrite: false });
+  const planeMat = new THREE.MeshBasicMaterial({ map: target.texture, transparent: true, opacity: 0.92, depthWrite: false });
   const plane = new THREE.Mesh(geo, planeMat);
   plane.renderOrder = 1;
   plane.scale.y = -1;
@@ -897,7 +1530,7 @@ function contactShadow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, floorY
   depth.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       'gl_FragColor = vec4( vec3( 1.0 - fragCoordZ ), opacity );',
-      'gl_FragColor = vec4( vec3( 0.0 ), pow( 1.0 - fragCoordZ, 2.2 ) * 1.6 );',
+      'gl_FragColor = vec4( vec3( 0.0 ), pow( 1.0 - fragCoordZ, 2.4 ) * 1.75 );',
     );
   };
   depth.depthTest = false;
@@ -946,8 +1579,8 @@ function contactShadow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, floorY
         renderer.clear();
         renderer.render(scene, cam);
         scene.overrideMaterial = null;
-        blur(2.2);
-        blur(0.8);
+        blur(1.3);
+        blur(0.5);
       } finally {
         scene.overrideMaterial = null;
         renderer.setRenderTarget(null);
@@ -1000,6 +1633,19 @@ const nextFrame = () =>
     setTimeout(go, 120);
   });
 
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+/** Camera direction (unit, target to camera) from an azimuth off the shaft's normal and an elevation, degrees. */
+function viewDir(azDeg: number, elDeg: number) {
+  const a = THREE.MathUtils.degToRad(azDeg);
+  const e = THREE.MathUtils.degToRad(elDeg);
+  return new THREE.Vector3(-Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
+}
+
+/** Azimuth that tilts the shaft axis by `diagDeg` on screen at elevation `elDeg` (tan(diag) = tan(az) sin(el)). */
+const azimuthFor = (diagDeg: number, elDeg: number) =>
+  THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(diagDeg)) / Math.max(0.05, Math.sin(THREE.MathUtils.degToRad(elDeg)))));
+
 async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq: boolean, cleanup: (() => void)[]): Promise<ShaftScene> {
   // phones and small-memory devices: no shadow map, no contact shadow, small environment; everywhere: render on demand
   const small = window.matchMedia('(max-width: 767px)').matches;
@@ -1015,7 +1661,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   renderer.setPixelRatio(Math.min(dpr, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.2;
+  renderer.toneMappingExposure = 1.25;
   renderer.shadowMap.enabled = !lowPower;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   // the shaft never moves while the camera orbits: the shadow map is redrawn only when the layout changes
@@ -1025,55 +1671,61 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(BG);
-  scene.fog = new THREE.Fog(BG, 3, 9);
+  const fog = new THREE.Fog(BG, 4, 12);
+  scene.fog = fog;
   const pmrem = new THREE.PMREMGenerator(renderer);
   cleanup.push(() => pmrem.dispose());
   const envTex = optional('studio environment', () => {
     const studio = studioEnvironment();
-    const tex = pmrem.fromScene(studio.env, 0.03, 0.1, 100, { size: lowPower ? 64 : 256 }).texture;
+    const tex = pmrem.fromScene(studio.env, 0.02, 0.1, 100, { size: lowPower ? 64 : 256 }).texture;
     studio.dispose();
     return tex;
   });
   scene.environment = envTex;
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = 0.9;
   await nextFrame();
 
-  const camera = new THREE.PerspectiveCamera(28, 1, 0.02, 40);
-  const DEFAULT_DIR = new THREE.Vector3(-0.3, 0.27, 1).normalize();
+  const camera = new THREE.PerspectiveCamera(26, 1, 0.02, 40);
 
-  // lights: soft key with shadow (self-shadowing of the joints), cool rim from behind, warm low fill
-  const key = new THREE.DirectionalLight(0xffffff, 1.9);
-  key.position.set(0.8, 3.2, 1.6);
+  // lights: overhead key along the strip (with shadow), cool rim behind at half the key, neutral frontal fill at a quarter
+  const KEY = 2.1;
+  const key = new THREE.DirectionalLight(0xffffff, KEY);
+  key.position.set(0.5, 3.4, 1.3);
   key.castShadow = !lowPower;
   key.shadow.mapSize.set(1024, 1024);
   Object.assign(key.shadow.camera, { left: -1.7, right: 1.7, top: 1.1, bottom: -1.1, near: 0.5, far: 7 });
   key.shadow.radius = 4;
-  key.shadow.intensity = 0.7; // self-shadowing reads, but joint cavities never drop to pure black
+  key.shadow.intensity = 0.72; // self-shadowing reads, but joint cavities never drop to pure black
   key.shadow.bias = -0.0003;
   key.shadow.normalBias = 0.012;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xdfe8ff, 1.5);
-  rim.position.set(-2.4, 1.4, -2.6);
+  const rim = new THREE.DirectionalLight(0xd9e4ff, KEY * 0.5);
+  rim.position.set(-1.4, 1.5, -3);
   scene.add(rim);
-  const warm = new THREE.DirectionalLight(0xffb48a, 0.3);
-  warm.position.set(2.5, 0.3, -1.5);
-  scene.add(warm);
-  // soft fill from the camera side so the joint cavities do not drop to black
-  const fill = new THREE.DirectionalLight(0xffffff, 0.9);
-  fill.position.set(-0.6, 0.35, 2.2);
+  const fill = new THREE.DirectionalLight(0xffffff, KEY * 0.25);
+  fill.position.set(0.4, 0.5, 3);
   scene.add(fill);
-  const under = new THREE.DirectionalLight(0xdfe6ff, 0.4);
-  under.position.set(0.5, -1.1, 1.7);
-  scene.add(under);
-  scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x08080a, envTex ? 0.2 : 0.6));
+  const graze = new THREE.DirectionalLight(0xfff6ec, KEY * 0.32);
+  graze.position.set(-3, 0.45, 0.9);
+  scene.add(graze);
+  scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x08080a, envTex ? 0.12 : 0.6));
 
-  // floor: unlit and not tone mapped, so it reads as the studio backdrop; the shaft is grounded by a blurred contact
-  // shadow (a planar mirror was dropped: it re-rendered the whole scene every frame for a faint effect)
+  // charcoal floor under the shaft, fading into the page black; unlit and not tone mapped so it reads as a backdrop
   const FLOOR_Y = -0.092;
-  const floorMat = new THREE.MeshBasicMaterial({ color: BG, toneMapped: false });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), floorMat);
+  const floorTex = canvasTexture(256, 256, (c) => {
+    const g = c.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0, '#1b1c1f');
+    g.addColorStop(0.45, '#141517');
+    g.addColorStop(1, '#0c0c0e');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 256, 256);
+  });
+  floorTex.wrapS = floorTex.wrapT = THREE.ClampToEdgeWrapping;
+  const floorMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: floorTex, toneMapped: false });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = FLOOR_Y;
+  floor.scale.set(4, 1.6, 1);
   scene.add(floor);
 
   let contact: ReturnType<typeof contactShadow> | null = lowPower ? null : optional('contact shadow', () => contactShadow(renderer, scene, FLOOR_Y, 1024, [floor]));
@@ -1083,14 +1735,14 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     : optional('blob shadow', () => {
         const tex = canvasTexture(256, 64, (c) => {
           const g = c.createRadialGradient(128, 32, 0, 128, 32, 128);
-          g.addColorStop(0, 'rgba(0,0,0,0.75)');
-          g.addColorStop(0.55, 'rgba(0,0,0,0.35)');
+          g.addColorStop(0, 'rgba(0,0,0,0.8)');
+          g.addColorStop(0.55, 'rgba(0,0,0,0.38)');
           g.addColorStop(1, 'rgba(0,0,0,0)');
           c.fillStyle = g;
           c.fillRect(0, 0, 256, 64);
         });
         tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.22), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
         m.rotation.x = -Math.PI / 2;
         m.position.y = FLOOR_Y + 0.0006;
         m.renderOrder = 1;
@@ -1099,13 +1751,15 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       });
 
   const M = makeMaterials();
+  const arrowTex = optional('arrow decal', () => arrowTexture());
+  M.arrow.map = arrowTex;
   const shaft = new THREE.Group();
   scene.add(shaft);
-  // hidden samples of every real-part material, so compileAsync builds their shaders before the GLBs arrive
+  // hidden samples of every material, so compileAsync builds their shaders before the GLBs and options arrive
   const warmGeo = new THREE.BoxGeometry(0.001, 0.001, 0.001);
   const warmup = new THREE.Group();
   warmup.visible = false;
-  for (const mat of [M.paint, M.weld, M.machined, M.faced, M.cup, M.oxide, M.cross, M.zinc, M.zincDark, M.bronze, M.seal, M.rubberDisc, M.anodized, M.billetBare, M.rubber, M.pu85, M.pu95, M.accent]) {
+  for (const mat of [M.paint, M.weld, M.machined, M.faced, M.cup, M.oxide, M.cross, M.zinc, M.zincDark, M.bronze, M.seal, M.rubberDisc, M.anodized, M.billetBare, M.insert, M.rubber, M.pu85, M.pu95, M.accent, M.blackOxide, M.splines, M.spot, M.arrow, M.etch]) {
     const w = new THREE.Mesh(warmGeo, mat);
     w.castShadow = w.receiveShadow = true;
     warmup.add(w);
@@ -1125,8 +1779,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   controls.enablePan = false;
   controls.rotateSpeed = 0.7;
   controls.zoomSpeed = 0.8;
-  controls.minDistance = 0.35;
-  controls.maxDistance = 7;
+  controls.minDistance = 0.14;
+  controls.maxDistance = 8;
   controls.minPolarAngle = Math.PI * 0.12;
   controls.maxPolarAngle = Math.PI * 0.53;
   controls.autoRotateSpeed = 0.55;
@@ -1137,11 +1791,16 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   let spin = false;
   let labelsOn = true;
   let bottomInset = opts.bottomInset ?? 0;
-  let userMoved = false;
-  let camGoal: { pos: THREE.Vector3; tgt: THREE.Vector3 } | null = null;
+  let mode: CameraView = 'all';
+  let tween: { p0: THREE.Vector3; t0: THREE.Vector3; p1: THREE.Vector3; t1: THREE.Vector3; t: number; dur: number } | null = null;
+  const setMode = (m: CameraView) => {
+    if (m === mode) return;
+    mode = m;
+    opts.onView?.(m);
+  };
   controls.addEventListener('start', () => {
-    userMoved = true;
-    camGoal = null;
+    tween = null;
+    setMode('free');
     requestRender();
   });
   controls.addEventListener('change', () => requestRender());
@@ -1152,10 +1811,13 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   label.castShadow = false;
   shaft.add(label);
   let labelPower = -1;
+  const arrows: THREE.Mesh[] = [];
+  const etchTex = optional('carrier etching', () => etchTexture('DRIVESHAFT CARRIER  ·  UPPER  ·  FRONT  ·  DRIVESHAFT CARRIER  ·  LOWER  ·  FRONT  ·  ', 52.6 / 56));
 
   let front: Slot | null = null;
   let rear: Slot | null = null;
   let centers: Slot[] = [];
+  let slip: { sig: string; obj: THREE.Object3D; span: number; pop: number } | null = null;
   let cfg: NormalizedShaft | null = null;
   let cur: Layout | null = null;
   let goal: Layout | null = null;
@@ -1165,6 +1827,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       rebuildParts(cfg, true);
       setGoal(cfg);
       applyLayout();
+      refit(true);
       requestRender();
     }
   }, lowPower);
@@ -1174,7 +1837,20 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
 
   /* ---------- parts ---------- */
 
-  function endPart(joint: JointType, end: NormalizedShaft['frontEnd'], fit: EndFitting): { sig: string; m: Measured; scale: number } {
+  type PartPick = { sig: string; m: Measured; scale: number; extra?: { sig: string; build: () => THREE.Object3D }; hide?: RegExp };
+
+  /** GLB parts whose weld is bigger than the tube get their neck drawn down to it (see fitNecks). */
+  function withNeck(p: PartPick, R: number): PartPick {
+    if (!p.sig.startsWith('glb:')) return p;
+    const big = (r: number) => r * p.scale > R + 0.0005;
+    const w1 = p.m.weldR;
+    const w2 = p.m.weldR2 ?? w1;
+    const center = p.m.span !== undefined;
+    if (!big(w1) && !(center && big(w2))) return p;
+    return { ...p, sig: `${p.sig}:neck${(R * 1000).toFixed(1)}` };
+  }
+
+  function endPart(joint: JointType, end: NormalizedShaft['frontEnd'], fit: EndFitting, kit: boolean): PartPick {
     const s = SERIES_SCALE[joint] ?? 1;
     if (joint === 'flex_disc') {
       const g = lib.get('flex_end');
@@ -1182,14 +1858,48 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     }
     if (joint === 'cv') {
       const g = lib.get('cv_end');
-      const sig = `cv:${fit.cvBolts}:${fit.cvPcdMm}`;
-      return g ? { sig: 'glb:cv', m: g, scale: 1 } : { sig: `p:${sig}`, m: buildCVEnd(M, fit), scale: 1 };
+      const bolts = fit.cvBolts ?? 6;
+      const pcd = fit.cvPcdMm ?? 100;
+      if (!g) return { sig: `p:cv:${bolts}:${pcd}`, m: buildCVEnd(M, fit), scale: 1 };
+      // the GLB brings the tube adapter and the boot; housing, holes, bolts, can and clamps follow the options
+      const x = g.extras ?? {};
+      const fresh = x.cv_tip_mm !== undefined;
+      const tip = fresh ? -x.cv_tip_mm / 1000 : -g.len;
+      const can = -(x.can_at_mm ?? 93.6) / 1000;
+      const bootR = (x.boot_r_mm ?? 48.75) / 1000;
+      const shaftR = (x.shaft_r_mm ?? 13) / 1000;
+      const clampX = -(x.clamp_at_mm ?? 40.35) / 1000;
+      return {
+        sig: 'glb:cv',
+        m: g,
+        scale: 1,
+        hide: fresh ? undefined : /zinc/,
+        extra: { sig: `cv:${bolts}:${pcd}:${kit}`, build: () => buildCVInterface(M, bolts, pcd, kit, tip, can, bootR, shaftR, clampX).g },
+      };
     }
     const kind = end === 'slip_yoke' ? 'slip' : end === 'weld_yoke' ? 'weld' : 'flange';
+    /** slip parts: the barrel and its splines follow the selected spline count and diameter */
+    const slipPick = (file: PartFile, g: Measured, scale: number): PartPick => {
+      const n = fit.splines ?? 32;
+      const d = fit.splineDiaMm ?? 35;
+      const x = g.extras ?? {};
+      const fresh = x.barrel_at_mm !== undefined;
+      const xs = -(x.barrel_at_mm ?? 116.4) / 1000;
+      const rs = (x.barrel_r_mm ?? 29.68) / 1000;
+      return {
+        sig: `glb:${file}:${scale}`,
+        m: g,
+        scale,
+        hide: fresh ? undefined : /steel_machined/,
+        extra: { sig: `slip:${n}:${d}:${scale}`, build: () => buildSlipBarrel(M, n, d, xs, rs, -g.len, scale) },
+      };
+    };
     if (joint === 'double_cardan') {
-      // CV head with a round flange (sized as a 1350); other double cardan ends stay procedural
-      const g = kind === 'flange' ? lib.get('double_cardan') : undefined;
-      if (g) return { sig: 'glb:double_cardan', m: g, scale: 1 };
+      // CV head (sized as a 1350) for every end type: round 4 / 6 bolt, lobed flange, slip yoke, weld-on caps
+      const file: PartFile =
+        kind === 'slip' ? 'double_cardan_slip' : kind === 'weld' ? 'double_cardan_weld' : fit.flange === 'round_6' ? 'double_cardan_flange6' : fit.flange === 'lobed_4arm' ? 'double_cardan_lobed' : 'double_cardan';
+      const g = lib.get(file) ?? (file !== 'double_cardan' && kind === 'flange' ? lib.get('double_cardan') : undefined);
+      if (g) return kind === 'slip' ? slipPick(file, g, 1) : { sig: `glb:${file}`, m: g, scale: 1 };
       return { sig: `p:dc:${kind}:${fit.flange}:${fit.splines}:${fit.splineDiaMm}`, m: buildUJEnd(M, kind, fit, 2), scale: 1 };
     }
     const file: PartFile =
@@ -1203,74 +1913,156 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
               ? 'ujoint_end_flange_lobed'
               : 'ujoint_end_flange';
     const g = lib.get(file);
-    if (g) return { sig: `glb:${file}:${s}`, m: g, scale: s };
+    if (g) return kind === 'slip' ? slipPick(file, g, s) : { sig: `glb:${file}:${s}`, m: g, scale: s };
     return { sig: `p:uj:${kind}:${fit.flange}:${fit.splines}:${fit.splineDiaMm}:${s}`, m: buildUJEnd(M, kind, fit), scale: s };
   }
 
-  function centerPart(n: NormalizedShaft, i: number): { sig: string; m: Measured; scale: number } {
-    const support = i === 0 ? n.centerSupport : n.centerSupport2;
-    const sig = `${n.centerJoint}:${support}:${n.accentSupports}`;
+  function centerPart(n: NormalizedShaft): PartPick {
     if (isUJ(n.centerJoint)) {
       const g = lib.get('center_bearing');
       const s = SERIES_SCALE[n.centerJoint] ?? 1;
-      if (g) return { sig: `glb:${sig}`, m: g, scale: s };
+      if (g) return { sig: `glb:${n.centerJoint}`, m: g, scale: s, hide: /support_bracket|support_bush/ };
     }
-    return { sig: `p:${sig}`, m: buildCenter(M, n.centerJoint, support, n.accentSupports), scale: 1 };
-  }
-
-  /** Cushion takes the selected support (OEM rubber, orange PU); the housing is zinc (OEM), billet (PU) or black anodised (JXB). */
-  function styleGlbCenter(obj: THREE.Object3D, support: SupportType | undefined, accent: boolean) {
-    obj.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const name = `${mesh.name} ${mesh.userData.glbMaterial ?? ''}`.toLowerCase();
-      const bush = /support_bush|\bbush|\bpu\b|poly|insert|elast|donut|isolator/.test(name) || (/rubber/.test(name) && !/boot|seal|disc/.test(name));
-      if (bush) mesh.material = support === 'jxb' ? M.rubber : supportMat(M, support);
-      else if (/bracket|strap|mount|housing|carrier/.test(name))
-        mesh.material = accent ? M.accent : support === 'jxb' ? M.anodized : support === 'cardanic_pu' || support === 'cardanic_pu95' ? M.billetBare : M.zinc;
-    });
+    return { sig: `p:${n.centerJoint}`, m: buildCenter(M, n.centerJoint), scale: 1 };
   }
 
   function disposeObj(o: THREE.Object3D, ownGeometry: boolean) {
-    shaft.remove(o);
-    if (!ownGeometry) return;
+    o.parent?.remove(o);
     o.traverse((c) => {
       const m = c as THREE.Mesh;
-      if (m.isMesh) m.geometry.dispose();
+      if (m.isMesh && (ownGeometry || m.userData.ownGeometry)) {
+        m.geometry.dispose();
+        if (m.userData.ownMaterial) (m.material as THREE.Material).dispose();
+      }
     });
   }
 
-  function makeSlot(prev: Slot | null, sig: string, m: Measured, scale: number, mirror: boolean, force: boolean, style?: (o: THREE.Object3D) => void): Slot {
-    if (prev && prev.sig === sig && !force) return prev;
-    if (prev) disposeObj(prev.obj, !prev.sig.startsWith('glb:'));
-    const glb = sig.startsWith('glb:');
-    const obj = glb ? m.root.clone(true) : m.root;
-    if (style) style(obj);
-    const holder = new THREE.Group();
-    holder.add(obj);
-    const baseScale = new THREE.Vector3(mirror ? -scale : scale, scale, scale);
-    holder.scale.copy(baseScale);
-    shaft.add(holder);
-    return { sig, obj: holder, m, pop: prev || opts.reducedMotion ? 1 : 0, baseScale, mirror };
+  /** Radial reach of a part in its holder frame (m, unscaled). */
+  function reachOf(o: THREE.Object3D) {
+    const b = new THREE.Box3().setFromObject(o);
+    return Math.max(b.max.y, -b.min.y, b.max.z, -b.min.z, 0.03);
+  }
+
+  function makeSlot(prev: Slot | null, p: PartPick, mirror: boolean, force: boolean): Slot {
+    let slot: Slot;
+    if (prev && prev.sig === p.sig && !force) slot = prev;
+    else {
+      if (prev) {
+        disposeObj(prev.obj, !prev.sig.startsWith('glb:'));
+        if (prev.carrier) disposeObj(prev.carrier.obj, true);
+      }
+      const glb = p.sig.startsWith('glb:');
+      const obj = glb ? p.m.root.clone(true) : p.m.root;
+      const neckR = /:neck([\d.]+)/.exec(p.sig);
+      if (glb && neckR) {
+        const R = Number(neckR[1]) / 1000 / p.scale;
+        const necks: { x: number; dir: 1 | -1; f: number }[] = [];
+        if (p.m.span !== undefined) {
+          if (p.m.weldR > R) necks.push({ x: 0, dir: 1, f: R / p.m.weldR });
+          const w2 = p.m.weldR2 ?? p.m.weldR;
+          if (w2 > R) necks.push({ x: p.m.span, dir: -1, f: R / w2 });
+        } else if (p.m.weldR > R) necks.push({ x: 0, dir: -1, f: R / p.m.weldR });
+        optional('neck fit', () => fitNecks(obj, necks));
+      }
+      if (p.hide)
+        obj.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh && p.hide!.test(String(m.userData.glbMaterial ?? '').toLowerCase())) m.visible = false;
+        });
+      const holder = new THREE.Group();
+      holder.add(obj);
+      const baseScale = new THREE.Vector3(mirror ? -p.scale : p.scale, p.scale, p.scale);
+      holder.scale.copy(baseScale);
+      shaft.add(holder);
+      const cap = neckR ? Number(neckR[1]) / 1000 : Infinity;
+      slot = {
+        sig: p.sig,
+        obj: holder,
+        m: p.m,
+        pop: prev || opts.reducedMotion ? 1 : 0,
+        baseScale,
+        mirror,
+        reach: reachOf(obj) * p.scale,
+        weldR: Math.min(p.m.weldR * p.scale, cap),
+        weldR2: Math.min((p.m.weldR2 ?? p.m.weldR) * p.scale, cap),
+      };
+    }
+    const want = p.extra?.sig;
+    if (slot.extra && slot.extra.sig !== want) {
+      disposeObj(slot.extra.obj, true);
+      slot.extra = undefined;
+    }
+    if (p.extra && !slot.extra) {
+      const built = optional('option hardware', p.extra.build);
+      if (built) {
+        built.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) m.castShadow = m.receiveShadow = true;
+        });
+        slot.obj.add(built);
+        slot.extra = { sig: p.extra.sig, obj: built };
+      }
+    }
+    return slot;
+  }
+
+  function setCarrier(slot: Slot, support: SupportType | undefined, accent: boolean, hideBoot: boolean) {
+    const m = slot.m;
+    const s = slot.baseScale.y;
+    const sig = `${support}:${accent}:${(((m.bearingR ?? 0.031) * s) / MM).toFixed(1)}`;
+    if (slot.carrier?.sig === sig) return;
+    if (slot.carrier) disposeObj(slot.carrier.obj, true);
+    const obj = optional('carrier', () => buildCarrier(M, support, accent, (m.bearingR ?? 0.031) * s, (m.stubR ?? 0.02) * s, etchTex));
+    if (!obj) {
+      slot.carrier = undefined;
+      return;
+    }
+    shaft.add(obj);
+    slot.carrier = { sig, obj };
+    // the JXB brings its own stepped boot (hide the GLB bellows) and keeps its centre black: dark races and slingers
+    slot.obj.traverse((o) => {
+      const mm = o as THREE.Mesh;
+      if (!mm.isMesh) return;
+      const name = String(mm.userData.glbMaterial ?? '').toLowerCase();
+      if (/rubber_boot/.test(name)) mm.visible = !hideBoot;
+      if (/zinc_plated|steel_machined/.test(name)) mm.material = hideBoot ? (name.includes('zinc') ? M.blackOxide : M.oxide) : (glbMaterial(M, name) ?? mm.material);
+    });
   }
 
   function rebuildParts(n: NormalizedShaft, force = false) {
-    const f = endPart(n.frontJoint, n.frontEnd, n.frontFitting);
-    front = makeSlot(front, f.sig, f.m, f.scale, false, force && f.sig.startsWith('glb:') !== front?.sig.startsWith('glb:'));
-    const r = endPart(n.rearJoint, n.rearEnd, n.rearFitting);
-    rear = makeSlot(rear, r.sig, r.m, r.scale, true, force && r.sig.startsWith('glb:') !== rear?.sig.startsWith('glb:'));
+    const kit = n.extras.includes('hardware_kit');
+    const R = n.odMm / 2000;
+    const f = withNeck(endPart(n.frontJoint, n.frontEnd, n.frontFitting, kit), R);
+    front = makeSlot(front, f, false, force && f.sig.startsWith('glb:') !== front?.sig.startsWith('glb:'));
+    const r = withNeck(endPart(n.rearJoint, n.rearEnd, n.rearFitting, kit), R);
+    rear = makeSlot(rear, r, true, force && r.sig.startsWith('glb:') !== rear?.sig.startsWith('glb:'));
     const count = n.construction === 'three_piece' ? 2 : n.construction === 'two_piece' ? 1 : 0;
     while (centers.length > count) {
       const c = centers.pop()!;
       disposeObj(c.obj, !c.sig.startsWith('glb:'));
+      if (c.carrier) disposeObj(c.carrier.obj, true);
     }
     for (let i = 0; i < count; i++) {
-      const c = centerPart(n, i);
+      const c = withNeck(centerPart(n), R);
       const support = i === 0 ? n.centerSupport : n.centerSupport2;
       const prev = centers[i] ?? null;
-      const slot = makeSlot(prev, `${c.sig}:${c.scale}`, c.m, c.scale, false, false, c.sig.startsWith('glb:') ? (o) => styleGlbCenter(o, support, n.accentSupports) : undefined);
+      const slot = makeSlot(prev, { ...c, sig: `${c.sig}:${c.scale}` }, false, false);
       if (!prev) slot.pop = opts.reducedMotion ? 1 : 0;
+      setCarrier(slot, support, n.accentSupports, support === 'jxb');
       centers[i] = slot;
+    }
+    // in-tube slip assembly
+    const want = n.slip === 'in_tube_slip' ? `${n.odMm}:${n.slipTravelMm}` : '';
+    if (slip && slip.sig !== want) {
+      disposeObj(slip.obj, true);
+      slip = null;
+    }
+    if (want && !slip) {
+      const built = optional('in-tube slip', () => buildInlineSlip(M, n.odMm / 2000, n.slipTravelMm));
+      if (built) {
+        shaft.add(built.g);
+        slip = { sig: want, obj: built.g, span: built.span, pop: opts.reducedMotion ? 1 : 0 };
+      }
     }
   }
 
@@ -1286,24 +2078,36 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     }
     const fs = front!.baseScale.y;
     const rs = rear!.baseScale.y;
+    const joints = centers.map((c) => (c.m.jointAt ?? (c.m.span ?? 0.15) / 2) * c.baseScale.y);
+    const frontLen = front!.m.len * fs;
+    let slipAt = 0;
+    const slipSpan = slip ? slip.span : 0;
+    if (slip) {
+      // one-piece: behind the front joint (E36 style); multi-piece: ahead of the first carrier, like the OEM shafts
+      slipAt = centers.length ? splits[0] - joints[0] - 0.06 - slipSpan : frontLen + Math.max(0.07, L * 0.1);
+      slipAt = Math.max(frontLen + 0.05, slipAt);
+    }
     return {
       L,
       R: n.odMm / 2000,
       splits,
-      frontLen: front!.m.len * fs,
+      frontLen,
       rearLen: rear!.m.len * rs,
-      frontR: front!.m.weldR * fs,
-      rearR: rear!.m.weldR * rs,
+      frontR: front!.weldR,
+      rearR: rear!.weldR,
       spans: centers.map((c) => (c.m.span ?? 0.15) * c.baseScale.y),
-      joints: centers.map((c) => (c.m.jointAt ?? (c.m.span ?? 0.15) / 2) * c.baseScale.y),
-      cR1: centers.map((c) => c.m.weldR * c.baseScale.y),
-      cR2: centers.map((c) => (c.m.weldR2 ?? c.m.weldR) * c.baseScale.y),
+      joints,
+      cR1: centers.map((c) => c.weldR),
+      cR2: centers.map((c) => c.weldR2),
+      bearings: centers.map((c) => (c.m.bearingAt ?? 0.06) * c.baseScale.y),
+      slipAt,
+      slipSpan,
     };
   }
 
-  const LAYOUT_SCALARS = ['L', 'R', 'frontLen', 'rearLen', 'frontR', 'rearR'] as const;
-  const LAYOUT_ARRAYS = ['splits', 'spans', 'joints', 'cR1', 'cR2'] as const;
-  const cloneLayout = (l: Layout): Layout => ({ ...l, splits: l.splits.slice(), spans: l.spans.slice(), joints: l.joints.slice(), cR1: l.cR1.slice(), cR2: l.cR2.slice() });
+  const LAYOUT_SCALARS = ['L', 'R', 'frontLen', 'rearLen', 'frontR', 'rearR', 'slipAt', 'slipSpan'] as const;
+  const LAYOUT_ARRAYS = ['splits', 'spans', 'joints', 'cR1', 'cR2', 'bearings'] as const;
+  const cloneLayout = (l: Layout): Layout => ({ ...l, splits: l.splits.slice(), spans: l.spans.slice(), joints: l.joints.slice(), cR1: l.cR1.slice(), cR2: l.cR2.slice(), bearings: l.bearings.slice() });
 
   let settled = false;
   const floorBox = new THREE.Box3();
@@ -1348,25 +2152,66 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     goal = computeLayout(n);
     settled = false;
     if (!cur || opts.reducedMotion) cur = cloneLayout(goal);
+    else for (const key of LAYOUT_ARRAYS) if (cur[key].length !== goal[key].length) cur[key] = goal[key].slice();
+  }
+
+  /** x ranges of the parts for a layout: front, rear, centres (with the bearing station), in-tube slip. */
+  function partRanges(l: Layout) {
+    const x0 = -l.L / 2;
+    const x1 = l.L / 2;
+    const centersX = l.spans.map((span, i) => {
+      const a = x0 + (l.splits[i] ?? l.L / 2) - (l.joints[i] ?? 0.07);
+      return { a, b: a + span, bearing: a + (l.bearings[i] ?? 0.06) };
+    });
+    return {
+      front: { a: x0, b: x0 + l.frontLen },
+      rear: { a: x1 - l.rearLen, b: x1 },
+      centers: centersX,
+      slip: l.slipSpan > 0 ? { a: x0 + l.slipAt, b: x0 + l.slipAt + l.slipSpan } : null,
+    };
+  }
+
+  function decal(list: THREE.Mesh[], i: number, mat: THREE.Material) {
+    while (list.length <= i) {
+      const m = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+      m.castShadow = false;
+      m.receiveShadow = true;
+      list.push(m);
+      shaft.add(m);
+    }
+    return list[i];
   }
 
   function applyLayout() {
     if (!cur || !front || !rear) return;
     const x0 = -cur.L / 2;
     const x1 = cur.L / 2;
-    front.obj.position.x = x0 + cur.frontLen;
-    rear.obj.position.x = x1 - cur.rearLen;
-    const runs: [number, number, number, number][] = [];
-    let start = x0 + cur.frontLen;
-    let rStart = cur.frontR;
+    const pr = partRanges(cur);
+    front.obj.position.x = pr.front.b;
+    rear.obj.position.x = pr.rear.a;
+    // inline segments split the tube: centre sections and the in-tube slip, front to rear
+    const segs: { a: number; span: number; r1: number; r2: number }[] = [];
     centers.forEach((c, i) => {
-      const w1 = x0 + (cur!.splits[i] ?? cur!.L / 2) - (cur!.joints[i] ?? 0.07);
-      c.obj.position.x = w1;
-      runs.push([start, w1, rStart, cur!.cR1[i] ?? 0.03]);
-      start = w1 + (cur!.spans[i] ?? 0.15);
-      rStart = cur!.cR2[i] ?? 0.03;
+      if (!pr.centers[i]) return;
+      const { a, bearing } = pr.centers[i];
+      c.obj.position.x = a;
+      if (c.carrier) c.carrier.obj.position.x = bearing;
+      segs.push({ a, span: cur!.spans[i] ?? 0.15, r1: cur!.cR1[i] ?? 0.03, r2: cur!.cR2[i] ?? 0.03 });
     });
-    runs.push([start, x1 - cur.rearLen, rStart, cur.rearR]);
+    if (slip && pr.slip) {
+      slip.obj.position.x = pr.slip.a;
+      segs.push({ a: pr.slip.a, span: cur.slipSpan, r1: cur.R, r2: cur.R });
+    }
+    segs.sort((p, q) => p.a - q.a);
+    const runs: [number, number, number, number][] = [];
+    let start = pr.front.b;
+    let rStart = cur.frontR;
+    for (const s of segs) {
+      runs.push([start, s.a, rStart, s.r1]);
+      start = s.a + s.span;
+      rStart = s.r2;
+    }
+    runs.push([start, pr.rear.a, rStart, cur.rearR]);
     while (tubes.length > runs.length) {
       const t = tubes.pop()!;
       t.geometry.dispose();
@@ -1401,7 +2246,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       b.position.x = x;
       b.scale.x = mirror ? -1 : 1;
     };
-    M.ripple.repeat.set(Math.max(2, Math.round((2 * Math.PI * cur.R) / (16 * 0.0026))), 1);
+    M.ripple.repeat.set(Math.max(1, Math.round((2 * Math.PI * cur.R) / (72 * 0.0026))), 1);
     let longest = 0;
     runs.forEach(([a, b, rA, rB], i) => {
       const len = Math.max(b - a, 0.03);
@@ -1419,70 +2264,231 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     // the floor sits just under the lowest hardware, so the shaft rests on its shadow instead of hovering
     floorBox.setFromObject(shaft);
     if (Number.isFinite(floorBox.min.y)) {
-      const fy = Math.min(-0.03, floorBox.min.y - 0.004);
+      const fy = Math.min(-0.03, floorBox.min.y - 0.003);
       floor.position.y = fy;
       contact?.setFloor(fy);
       if (blob) blob.position.y = fy + 0.0006;
     }
+    floor.scale.set(cur.L + 1.4, 1.5, 1);
     if (blob) blob.scale.x = cur.L + 0.25;
-    // workshop sticker on the longest tube
+    // workshop label on the longest tube, a third of the way along, turned toward the camera side
     const [a, b] = runs[longest];
     const len = b - a;
-    const bandLen = Math.min(0.17, len * 0.34);
-    const arcLen = bandLen / 2.5;
-    const theta = Math.min(Math.PI * 0.9, arcLen / cur.R);
+    const R = cur.R * 1.003;
+    const lw = Math.min(0.12, len * 0.3);
     label.geometry.dispose();
-    const lg = new THREE.CylinderGeometry(cur.R * 1.004, cur.R * 1.004, bandLen, 40, 1, true, -theta / 2 - 0.32, theta);
-    lg.rotateZ(-Math.PI / 2);
-    label.geometry = lg;
-    label.position.x = a + len / 2;
-    label.visible = len > 0.18 && !!M.label.map;
+    label.geometry = wrapPatch(R, lw, Math.min(Math.PI * 0.7, (lw * 0.4) / R), 1.2);
+    label.position.x = a + len * (centers.length ? 0.42 : 0.36);
+    label.visible = len > 0.2 && !!M.label.map;
+    // alignment arrows either side of every joint between sections and of the in-tube slip, pointing at each other
+    const marks: [number, boolean][] = [];
+    const room = (x: number) => runs.some(([p, q]) => x - 0.026 > p + 0.02 && x + 0.026 < q - 0.02);
+    for (let i = 0; i < centers.length; i++) {
+      if (!pr.centers[i]) continue;
+      const { a: ca, b: cb } = pr.centers[i];
+      marks.push([ca - 0.075, false], [cb + 0.06, true]);
+    }
+    if (pr.slip) marks.push([pr.slip.a - 0.06, false], [pr.slip.b + 0.06, true]);
+    let k = 0;
+    const aw = Math.min(0.05, Math.max(0.034, cur.R * 0.9));
+    for (const [x, flip] of marks) {
+      if (!room(x)) continue;
+      const m = decal(arrows, k++, M.arrow);
+      m.geometry.dispose();
+      m.geometry = wrapPatch(R, aw, aw / R, 1.25, flip);
+      m.position.x = x;
+      m.visible = !!M.arrow.map;
+    }
+    for (let i = k; i < arrows.length; i++) arrows[i].visible = false;
   }
 
   /* ---------- camera ---------- */
 
-  /** Smallest camera distance along dir that keeps the whole shaft inside the frame (above the summary bar). */
-  function fitDistance(L: number, dir: THREE.Vector3) {
+  const _v = new THREE.Vector3();
+  const _right = new THREE.Vector3();
+  const _up = new THREE.Vector3();
+
+  /** Points that outline a part for framing: rings at both ends of an x range at radius r, plus extra points. */
+  function ringPts(out: THREE.Vector3[], a: number, b: number, r: number, yMin = -r) {
+    for (const x of [a, b])
+      for (let i = 0; i < 12; i++) {
+        const t = (i / 12) * Math.PI * 2;
+        out.push(new THREE.Vector3(x, Math.max(yMin, Math.cos(t) * r), Math.sin(t) * r));
+      }
+  }
+
+  function framePoints(target: FocusTarget, l: Layout) {
+    const pr = partRanges(l);
+    const pts: THREE.Vector3[] = [];
+    const carrierBox = (i: number) => {
+      const c = centers[i];
+      if (!c?.carrier || !pr.centers[i]) return;
+      const b = new THREE.Box3().setFromObject(c.carrier.obj);
+      const x = pr.centers[i].bearing;
+      for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) for (const dx of [-0.025, 0.025]) pts.push(new THREE.Vector3(x + dx, y, z));
+    };
+    if (target === 'front') ringPts(pts, pr.front.a, pr.front.b + 0.02, front?.reach ?? 0.06);
+    else if (target === 'rear') ringPts(pts, pr.rear.a - 0.02, pr.rear.b, rear?.reach ?? 0.06);
+    else if ((target === 'center' || target === 'center2') && centers.length) {
+      const i = target === 'center2' && centers.length > 1 ? 1 : 0;
+      const c = pr.centers[i] ?? { a: 0, b: 0.2, bearing: 0.06 };
+      ringPts(pts, c.bearing - 0.07, c.b - 0.03, centers[i].reach * 0.9);
+      carrierBox(i);
+    } else {
+      ringPts(pts, pr.front.a, pr.front.b, front?.reach ?? 0.06);
+      ringPts(pts, pr.rear.a, pr.rear.b, rear?.reach ?? 0.06);
+      ringPts(pts, pr.front.b, pr.rear.a, l.R);
+      pr.centers.forEach((c, i) => {
+        if (!centers[i]) return;
+        ringPts(pts, c.a, c.b, centers[i].reach);
+        carrierBox(i);
+      });
+    }
+    return pts;
+  }
+
+  /** Camera direction for a target: the whole shaft on a 12-18 degree diagonal, close-ups as three-quarter views. */
+  function targetDir(target: FocusTarget) {
+    const w = canvas.clientWidth || 1;
+    const h = canvas.clientHeight || 1;
+    const aspect = w / h;
+    if (target === 'front') return viewDir(50, 20);
+    if (target === 'rear') return viewDir(-50, 20);
+    if (target === 'center' || target === 'center2') return viewDir(36, 17);
+    const compact = h < 300 || aspect > 2;
+    return viewDir(azimuthFor(compact ? 12 : 15, compact ? 11 : 18), compact ? 11 : 18);
+  }
+
+  /**
+   * Fits points into a box of the canvas (NDC, after the bottom-inset view offset) along a fixed direction: finds the
+   * distance where the projected extents fill the box, and pans the target so the extents are centred in it.
+   */
+  function solveView(pts: THREE.Vector3[], dir: THREE.Vector3, box: { x: number; yB: number; yT: number }) {
     const savedPos = camera.position.clone();
     const savedQuat = camera.quaternion.clone();
-    const pts: THREE.Vector3[] = [];
-    for (const x of [-L / 2, L / 2]) for (const y of [-0.075, 0.095]) for (const z of [-0.075, 0.075]) pts.push(new THREE.Vector3(x, y, z));
-    const v = new THREE.Vector3();
-    const yMin = -1 + 2 * bottomInset + 0.06;
-    const fits = (d: number) => {
-      camera.position.copy(dir).multiplyScalar(d);
-      camera.lookAt(0, 0, 0);
+    const tgt = new THREE.Vector3();
+    for (const p of pts) tgt.add(p);
+    tgt.divideScalar(Math.max(1, pts.length));
+    const ext = (d: number) => {
+      camera.position.copy(tgt).addScaledVector(dir, d);
+      camera.lookAt(tgt);
       camera.updateMatrixWorld(true);
-      return pts.every((p) => {
-        v.copy(p).project(camera);
-        return v.z < 1 && Math.abs(v.x) <= 0.84 && v.y <= 0.72 && v.y >= yMin;
-      });
+      let xa = Infinity;
+      let xb = -Infinity;
+      let ya = Infinity;
+      let yb = -Infinity;
+      let behind = false;
+      for (const p of pts) {
+        _v.copy(p).project(camera);
+        if (_v.z >= 1 || _v.z <= -1) behind = true;
+        xa = Math.min(xa, _v.x);
+        xb = Math.max(xb, _v.x);
+        ya = Math.min(ya, _v.y);
+        yb = Math.max(yb, _v.y);
+      }
+      return { xa, xb, ya, yb, behind };
     };
-    let lo = 0.4;
-    let hi = 14;
-    for (let i = 0; i < 24; i++) {
-      const mid = (lo + hi) / 2;
-      if (fits(mid)) hi = mid;
-      else lo = mid;
+    const bw = 2 * box.x;
+    const bh = box.yT - box.yB;
+    const yc = (box.yT + box.yB) / 2;
+    let d = 1;
+    for (let iter = 0; iter < 3; iter++) {
+      let lo = 0.08;
+      let hi = 20;
+      for (let i = 0; i < 26; i++) {
+        const mid = (lo + hi) / 2;
+        const e = ext(mid);
+        if (!e.behind && e.xb - e.xa <= bw && e.yb - e.ya <= bh) hi = mid;
+        else lo = mid;
+      }
+      d = hi;
+      const e = ext(d);
+      const halfH = d * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const halfW = halfH * camera.aspect;
+      _right.setFromMatrixColumn(camera.matrixWorld, 0);
+      _up.setFromMatrixColumn(camera.matrixWorld, 1);
+      tgt.addScaledVector(_right, ((e.xa + e.xb) / 2) * halfW).addScaledVector(_up, ((e.ya + e.yb) / 2 - yc) * halfH);
     }
+    const fin = ext(d);
     camera.position.copy(savedPos);
     camera.quaternion.copy(savedQuat);
     camera.updateMatrixWorld(true);
-    return Math.max(hi, 0.55);
+    return { pos: tgt.clone().addScaledVector(dir, d), tgt, fill: (fin.xb - fin.xa) / bw };
   }
 
-  function frame(reset: boolean) {
-    if (!cfg) return;
-    const dir = reset || !userMoved ? DEFAULT_DIR.clone() : camera.position.clone().sub(controls.target).normalize();
-    const d = fitDistance(cfg.lengthMm / 1000, dir);
-    const pos = dir.multiplyScalar(d);
-    const tgt = new THREE.Vector3(0, 0, 0);
-    if (opts.reducedMotion || !cur) {
-      camera.position.copy(pos);
-      controls.target.copy(tgt);
-      camGoal = null;
-    } else camGoal = { pos, tgt };
+  /** Canvas box for a target: 92% of the width for the whole shaft, room above for the labels and the stage HUD. */
+  function frameBox(target: FocusTarget) {
+    const h = canvas.clientHeight || 1;
+    const px = (n: number) => (2 * n) / h;
+    const compact = h < 300;
+    const yB = -1 + 2 * bottomInset + px(compact ? 8 : 22);
+    // compact preview: the HUD covers the top ~56 px whatever the labels do
+    const top = compact ? 58 : labelsOn ? 64 : 40;
+    if (target === 'all') return { x: 0.92, yB, yT: 1 - px(top) };
+    return { x: 0.6, yB: yB + px(16), yT: 1 - px(top + 40) };
+  }
+
+  function viewFor(target: FocusTarget, l: Layout) {
+    const t: FocusTarget = (target === 'center' || target === 'center2') && !centers.length ? 'all' : target;
+    const pts = framePoints(t, l);
+    const box = frameBox(t);
+    if (t !== 'all') return solveView(pts, targetDir(t), box);
+    // the whole shaft: the steepest diagonal (15 degrees, 12 on compact stages) that still fills ~90% of the width;
+    // short stages (the phone preview under its HUD) step down to a flatter diagonal from lower down
+    const h = canvas.clientHeight || 1;
+    const compact = h < 300 || (canvas.clientWidth || 1) / h > 2;
+    const el = compact ? 11 : 18;
+    let best: ReturnType<typeof solveView> | null = null;
+    for (const diag of compact ? [12, 10, 8, 6, 4.5, 3] : [15, 13.5, 12]) {
+      const v = solveView(pts, viewDir(azimuthFor(diag, el), el), box);
+      if (v.fill >= 0.97) return v;
+      if (!best || v.fill > best.fill) best = v;
+    }
+    return best!;
+  }
+
+  /** Moves the camera to a view: eased along an arc round the target, or at once (reduced motion, resize). */
+  function moveTo(v: { pos: THREE.Vector3; tgt: THREE.Vector3 }, instant: boolean) {
+    if (instant || opts.reducedMotion || !compiled) {
+      tween = null;
+      camera.position.copy(v.pos);
+      controls.target.copy(v.tgt);
+      controls.update();
+    } else tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: v.pos, t1: v.tgt, t: 0, dur: 0.85 };
+    updateFog(v.pos.distanceTo(v.tgt));
     requestRender();
+  }
+
+  function updateFog(dist: number) {
+    fog.near = dist + 1.2;
+    fog.far = dist + 9;
+  }
+
+  /** Re-applies the current camera mode after a layout or stage change; in free mode only pulls back if needed. */
+  function refit(instant: boolean) {
+    if (!cfg || !goal) return;
+    applyViewOffset();
+    if (mode !== 'free') {
+      moveTo(viewFor(mode, goal), instant);
+      return;
+    }
+    // free orbit: keep the user's direction, pull back only when the shaft no longer fits
+    const pts = framePoints('all', goal);
+    camera.updateMatrixWorld(true);
+    const outside = pts.some((p) => {
+      _v.copy(p).project(camera);
+      return Math.abs(_v.x) > 0.98 || _v.y > 0.98 || _v.y < -1 + 2 * bottomInset;
+    });
+    if (!outside) return;
+    const dir = camera.position.clone().sub(controls.target).normalize();
+    moveTo(solveView(pts, dir, frameBox('all')), instant);
+  }
+
+  function focus(target: FocusTarget) {
+    setMode(target);
+    if (!cfg || !goal) return;
+    applyViewOffset();
+    moveTo(viewFor(target, goal), false);
   }
 
   function applyViewOffset() {
@@ -1493,13 +2499,14 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     camera.updateProjectionMatrix();
   }
 
+  let frameSig = '';
   function resize() {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     applyViewOffset();
-    if (!userMoved) frame(false);
+    refit(true);
     // setSize clears the canvas: draw right away so a resize never shows an empty frame
     if (compiled && running && cfg) renderFrame();
     requestRender();
@@ -1516,10 +2523,11 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     }
     hotTexts.set('rear', ['Rear', LABELS.joint[n.rearJoint]]);
     if (!opts.labels) return;
-    for (const [id, el] of hot) if (!hotTexts.has(id)) {
-      el.remove();
-      hot.delete(id);
-    }
+    for (const [id, el] of hot)
+      if (!hotTexts.has(id)) {
+        el.remove();
+        hot.delete(id);
+      }
     for (const [id, [cap, val]] of hotTexts) {
       let el = hot.get(id);
       if (!el) {
@@ -1549,11 +2557,16 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       if (el.dataset.k === String(key)) return;
       el.dataset.k = String(key);
       el.style.opacity = visible ? '1' : '0';
-      el.style.transform = `translate(${sx}px, ${sy}px)`;
+      const ow = el.offsetWidth;
+      const flip = sx + ow > w - 6 && sx - ow > 6;
+      el.style.flexDirection = flip ? 'row-reverse' : '';
+      el.style.transform = `translate(${flip ? sx - ow + 9 : sx}px, ${sy}px)`;
     };
-    put(hot.get('front'), front.obj.position.x - cur.frontLen * 0.5, 0.05);
-    put(hot.get('rear'), rear.obj.position.x + cur.rearLen * 0.5, 0.05);
-    for (let i = 0; i < centers.length; i++) put(hot.get(i === 0 ? 'c0' : 'c1'), -cur.L / 2 + (cur.splits[i] ?? 0) - 0.04, 0.09);
+    // anchored just above each part, so a close-up keeps the label off the hardware
+    const pr = partRanges(cur);
+    put(hot.get('front'), (pr.front.a + pr.front.b) / 2, front.reach + 0.008);
+    put(hot.get('rear'), (pr.rear.a + pr.rear.b) / 2, rear.reach + 0.008);
+    for (let i = 0; i < centers.length; i++) if (pr.centers[i]) put(hot.get(i === 0 ? 'c0' : 'c1'), pr.centers[i].bearing, 0.07);
   }
 
   /* ---------- loop ---------- */
@@ -1577,6 +2590,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     dirty = true;
     schedule();
   }
+  const _o0 = new THREE.Vector3();
+  const _o1 = new THREE.Vector3();
   function tick(now: number) {
     scheduled = false;
     if (!compiled) {
@@ -1602,20 +2617,32 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     let popping = popSlot(front, dt);
     if (popSlot(rear, dt)) popping = true;
     for (let i = 0; i < centers.length; i++) if (popSlot(centers[i], dt)) popping = true;
+    if (slip && slip.pop < 1) {
+      slip.pop = Math.min(1, slip.pop + dt / 0.28);
+      slip.obj.scale.setScalar(0.82 + 0.18 * (1 - Math.pow(1 - slip.pop, 3)));
+      popping = true;
+    }
     if (popping) {
       changed = true;
       renderer.shadowMap.needsUpdate = true;
     }
-    if (camGoal) {
-      camera.position.lerp(camGoal.pos, k);
-      controls.target.lerp(camGoal.tgt, k);
-      if (camera.position.distanceTo(camGoal.pos) < 1e-4) camGoal = null;
+    if (tween) {
+      tween.t = Math.min(1, tween.t + dt / tween.dur);
+      const e = easeInOut(tween.t);
+      controls.target.lerpVectors(tween.t0, tween.t1, e);
+      // the offset swings round the target (direction and distance eased separately): no cut through the shaft
+      _o0.copy(tween.p0).sub(tween.t0);
+      _o1.copy(tween.p1).sub(tween.t1);
+      const r = THREE.MathUtils.lerp(_o0.length(), _o1.length(), e);
+      _o0.normalize().lerp(_o1.normalize(), e).normalize();
+      camera.position.copy(controls.target).addScaledVector(_o0, r);
+      if (tween.t >= 1) tween = null;
       changed = true;
     }
     const orbiting = controls.update(dt);
     if (orbiting) changed = true;
     if (changed || dirty) renderFrame();
-    if (moving || popping || camGoal || orbiting || spin) schedule();
+    if (moving || popping || tween || orbiting || spin) schedule();
     else last = 0;
   }
   function popSlot(s: Slot | null, dt: number) {
@@ -1623,6 +2650,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     s.pop = Math.min(1, s.pop + dt / 0.28);
     const e = 0.82 + 0.18 * (1 - Math.pow(1 - s.pop, 3));
     s.obj.scale.set(s.baseScale.x * e, s.baseScale.y * e, s.baseScale.z * e);
+    s.carrier?.obj.scale.setScalar(e);
     return true;
   }
   function renderFrame() {
@@ -1674,7 +2702,6 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   const api: ShaftScene = {
     update(n) {
       const firstCfg = !cfg;
-      const lengthChanged = cfg && cfg.lengthMm !== n.lengthMm;
       cfg = n;
       applyFinish(M, n);
       if (labelPower !== n.powerHp) {
@@ -1689,8 +2716,12 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       setGoal(n);
       applyLayout();
       hotspotText(n);
-      if (firstCfg) frame(true);
-      else if (lengthChanged && !userMoved) frame(false);
+      // re-frame when the assembly's outline changes (length, layout, hardware), not on price-only edits
+      const sig = [n.lengthMm, n.construction, n.odMm, front?.sig, rear?.sig, centers.map((c) => c.sig + (c.carrier?.sig ?? '')).join(), slip?.sig, n.sectionsMm.join()].join('|');
+      if (firstCfg || sig !== frameSig) {
+        frameSig = sig;
+        refit(firstCfg);
+      }
       requestRender();
     },
     setSpin(on) {
@@ -1699,28 +2730,33 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       requestRender();
     },
     setLabels(on) {
+      if (labelsOn === on) return;
       labelsOn = on;
+      refit(false);
       requestRender();
     },
     setBottomInset(f) {
-      bottomInset = Math.max(0, Math.min(0.5, f));
+      const v = Math.max(0, Math.min(0.5, f));
+      if (Math.abs(v - bottomInset) < 1e-4) return;
+      bottomInset = v;
       applyViewOffset();
-      if (!userMoved) frame(false);
+      refit(true);
       requestRender();
     },
     zoom(factor) {
       const off = camera.position.clone().sub(controls.target);
       const d = Math.max(controls.minDistance, Math.min(controls.maxDistance, off.length() * factor));
-      userMoved = true;
-      const pos = controls.target.clone().add(off.setLength(d));
-      if (opts.reducedMotion) camera.position.copy(pos);
-      else camGoal = { pos, tgt: controls.target.clone() };
-      requestRender();
+      setMode('free');
+      moveTo({ pos: controls.target.clone().add(off.setLength(d)), tgt: controls.target.clone() }, false);
     },
     resetView() {
-      userMoved = false;
-      frame(true);
+      focus('all');
     },
+    focus,
+    fitAll() {
+      focus('all');
+    },
+    view: () => mode,
     firstFrame: () => firstFramePromise,
     dispose() {
       disposed = true;
@@ -1733,9 +2769,15 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       for (const el of hot.values()) el.remove();
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (m.isMesh) m.geometry?.dispose();
+        if (m.isMesh) {
+          m.geometry?.dispose();
+          if (m.userData.ownMaterial) (m.material as THREE.Material).dispose();
+        }
       });
       for (const v of Object.values(M)) if (v && typeof (v as THREE.Material | THREE.Texture).dispose === 'function') (v as THREE.Material).dispose();
+      M.label.map?.dispose();
+      arrowTex?.dispose();
+      etchTex?.dispose();
       contact?.dispose();
       if (blob) {
         const bm = blob.material as THREE.MeshBasicMaterial;
@@ -1743,6 +2785,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
         bm.dispose();
       }
       floorMat.dispose();
+      floorTex.dispose();
       if (import.meta.env?.DEV) delete (window as Window & { __cfgScene?: unknown }).__cfgScene;
       envTex?.dispose();
       pmrem.dispose();
@@ -1750,17 +2793,47 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     },
   };
   if (import.meta.env?.DEV) {
-    // QA hook for screenshots in dev: window.__cfgScene.view([x, y, z], [tx, ty, tz])
+    // QA hook for screenshots in dev: window.__cfgScene.view([x, y, z], [tx, ty, tz]), .focus('front'), .bench()
     (window as Window & { __cfgScene?: unknown }).__cfgScene = {
       view(pos: [number, number, number], tgt: [number, number, number] = [0, 0, 0]) {
-        userMoved = true;
-        camGoal = null;
+        setMode('free');
+        tween = null;
         camera.position.set(...pos);
         controls.target.set(...tgt);
         controls.update();
+        updateFog(camera.position.distanceTo(controls.target));
         requestRender();
       },
+      focus,
+      fitAll: () => focus('all'),
+      /** Applies a config patch over the current build, like the configurator does (self-tests, screenshots). */
+      async update(patch: Partial<NormalizedShaft>) {
+        const { normalizeShaft } = await import('@cardanic/shared');
+        if (!cfg) return;
+        api.update(normalizeShaft({ ...cfg, frontSectionMm: undefined, midSectionMm: undefined, ...patch }));
+      },
       layout: () => cur && cloneLayout(cur),
+      /** Which meshes use a material and what attributes they carry (QA of exported UVs). */
+      usage(name: keyof typeof M) {
+        const out: string[] = [];
+        shaft.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh || m.material !== M[name]) return;
+          const uv = m.geometry.getAttribute('uv');
+          let r = '';
+          if (uv) {
+            let a = Infinity;
+            let b = -Infinity;
+            for (let i = 0; i < uv.count; i++) {
+              a = Math.min(a, uv.getX(i), uv.getY(i));
+              b = Math.max(b, uv.getX(i), uv.getY(i));
+            }
+            r = ` uv ${a.toFixed(3)}..${b.toFixed(3)} n${uv.count} norm ${uv.normalized}`;
+          }
+          out.push(Object.keys(m.geometry.attributes).join('+') + r + (m.visible ? '' : ' (hidden)'));
+        });
+        return { mat: !!(M[name] as THREE.MeshPhysicalMaterial).normalMap, out };
+      },
       /** Orbits the camera once around the shaft, one step per frame; frame deltas and render cost (with gl.finish). */
       bench(frames = 120) {
         return new Promise((resolve) => {
@@ -1796,6 +2869,10 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
         ...renderer.info.render,
         programs: renderer.info.programs?.length,
         cam: camera.position.toArray(),
+        target: controls.target.toArray(),
+        mode,
+        bottomInset,
+        labelsOn,
         size: [canvas.width, canvas.height],
         running,
         compiled,

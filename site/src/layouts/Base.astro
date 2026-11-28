@@ -19,12 +19,14 @@ interface Props {
   bare?: boolean;
   /** Prefilled text for the floating WhatsApp button (product pages pass SKU and OE). */
   whatsapp?: string;
+  /** Set false on pages that offer WhatsApp in their own UI (the configurator has it in Help), so the float never covers content. */
+  waFloat?: boolean;
 }
-const { title, description = 'Custom and reinforced driveshafts for 1000HP+ builds and OEM+ fitment. Engineered and balanced in Poland, shipped worldwide.', image = 'img/hero/poster-1600.webp', overlayHeader = false, bare = false, whatsapp } = Astro.props;
+const { title, description = 'Custom and reinforced driveshafts for 1000HP+ builds and OEM+ fitment. Engineered and balanced in Poland, shipped worldwide.', image = 'img/hero/poster-1600.webp', overlayHeader = false, bare = false, whatsapp, waFloat = true } = Astro.props;
 const { settings, products } = await getCatalog();
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const path = Astro.url.pathname.replace(base, '') || '/';
-const showWa = !bare && !/^\/(checkout|admin)(\/|$)/.test(path);
+const showWa = waFloat && !bare && !/^\/(checkout|admin)(\/|$)/.test(path);
 const waText = whatsapp ?? `Hi Cardanic, a question from the "${title === 'CARDANIC' ? 'Home' : title}" page: `;
 // Compact catalog for the cart drawer: lead times and grounded add-on suggestions.
 const cartCatalog: CartProduct[] = products.map((p) => ({
