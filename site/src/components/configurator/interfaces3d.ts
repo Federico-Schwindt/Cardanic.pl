@@ -189,7 +189,7 @@ export function buildCVInterface(
     for (let j = 0; j < steps; j++) {
       const a = (j * TAU) / steps;
       const lobe = (1 + Math.cos(n * (a - firstAngle))) / 2;
-      const r = ((Rh - 0.6) * (0.85 + 0.15 * lobe) - backBevel) * MM;
+      const r = ((Rh - 0.6) * (0.93 + 0.07 * lobe) - backBevel) * MM;
       if (j === 0) sh.moveTo(r, 0);
       else sh.lineTo(r * Math.cos(a), r * Math.sin(a));
     }
@@ -287,14 +287,16 @@ export function buildSlipBarrel(
 }
 
 /**
- * In-tube slip from the weld at x = 0 toward +X. R is the tube radius in metres and travelMm is the stroke.
+ * In-tube slip from the weld at x = 0 toward +X. R is the tube radius in metres and travelMm is the stroke;
+ * rStart (default R) is the radius at the front weld when the slip is welded straight to an end fitting.
  * Returns the overall span, sleeve end and rear cone start (stub) as axial stations in metres.
  */
 export function buildInlineSlip(
-  M: IfaceMats, R: number, travelMm: number,
+  M: IfaceMats, R: number, travelMm: number, rStart = R,
 ): { g: THREE.Group; span: number; sleeveEnd: number; stub: number } {
   const g = new THREE.Group();
   const r = R / MM;
+  const r0 = rStart / MM;
   const sleeveR = Math.max(26, r * 0.78);
   const stubR = Math.max(15, r * 0.36);
   const travel = THREE.MathUtils.clamp(travelMm, 0, 80);
@@ -307,10 +309,10 @@ export function buildInlineSlip(
   const coneLen = Math.max(28, r * 0.75);
   const span = stub + coneLen + 4;
 
-  const sleeve: Profile = [[0, 0], [0, r]];
+  const sleeve: Profile = [[0, 0], [0, r0]];
   for (let i = 1; i <= 10; i++) {
     const t = i / 10;
-    sleeve.push([reducerLen * t, r + (sleeveR - r) * shoulder(t, 0.2)]);
+    sleeve.push([reducerLen * t, r0 + (sleeveR - r0) * shoulder(t, 0.2)]);
   }
   sleeve.push([sleeveEnd - 1.6, sleeveR], [sleeveEnd, sleeveR - 1.4], [sleeveEnd, 0]);
   g.add(mesh(latheX(sleeve, 80), M.paint));

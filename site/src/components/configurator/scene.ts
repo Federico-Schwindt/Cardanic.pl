@@ -202,21 +202,21 @@ function labelTexture(power: number) {
 
 /** Alignment arrow decal (white vinyl square, solid black arrow pointing along +u), as on the multi-piece shafts. */
 function arrowTexture() {
-  return canvasTexture(256, 256, (c) => {
-    c.clearRect(0, 0, 256, 256);
-    c.fillStyle = '#f1f1ec';
+  return canvasTexture(512, 232, (c) => {
+    c.clearRect(0, 0, 512, 232);
+    c.fillStyle = '#ecece6';
     c.beginPath();
-    c.roundRect(6, 6, 244, 244, 10);
+    c.roundRect(6, 6, 500, 220, 10);
     c.fill();
-    c.fillStyle = '#121212';
+    c.fillStyle = '#141414';
     c.beginPath();
-    c.moveTo(40, 104);
-    c.lineTo(138, 104);
-    c.lineTo(138, 56);
-    c.lineTo(220, 128);
-    c.lineTo(138, 200);
-    c.lineTo(138, 152);
-    c.lineTo(40, 152);
+    c.moveTo(44, 96);
+    c.lineTo(330, 96);
+    c.lineTo(330, 44);
+    c.lineTo(468, 116);
+    c.lineTo(330, 188);
+    c.lineTo(330, 136);
+    c.lineTo(44, 136);
     c.closePath();
     c.fill();
   });
@@ -441,7 +441,7 @@ function makeMaterials() {
   for (const t of [stamp, stampColor]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   const phys = (p: THREE.MeshPhysicalMaterialParameters) => new THREE.MeshPhysicalMaterial(p);
   // forged yokes under satin powder coat: soft forging undulation plus a fine orange peel
-  const forging: Surface = { key: 'forged', bump: [[2.6e-4, 220], [1.4e-4, 760], [2.8e-5, 1700]], mottle: [0.42, 650] };
+  const forging: Surface = { key: 'forged', bump: [[2.6e-4, 220], [1.6e-4, 820], [3.4e-5, 1900]], mottle: [0.36, 700] };
   const peel: Surface = { key: 'peel', bump: [[1.3e-5, 1150], [4e-5, 90]] };
   const moulded: Surface = { key: 'moulded', bump: [[1.2e-5, 2200], [6e-5, 300]] };
   const turned: Surface = { key: 'turned', turned: 1 };
@@ -455,7 +455,7 @@ function makeMaterials() {
     stampColor,
     // real-part materials (GLB meshes carry no UVs: detail comes from surface())
     // satin powder coat: a dielectric (no metalness), broad soft sheen, thin low-gloss top coat
-    paint: surface(phys({ color: 0x121315, metalness: 0, roughness: 0.46, clearcoat: 0.22, clearcoatRoughness: 0.34 }), forging),
+    paint: surface(phys({ color: 0x131416, metalness: 0, roughness: 0.6, clearcoat: 0.08, clearcoatRoughness: 0.5 }), forging),
     weld: surface(phys({ color: 0x121315, metalness: 0, roughness: 0.46, clearcoat: 0.2, clearcoatRoughness: 0.36, normalMap: ripple, normalScale: new THREE.Vector2(0.38, 0.38) }), peel),
     machined: surface(phys({ color: 0xc6c9ce, metalness: 1, roughness: 0.25 }), turned),
     faced: surface(phys({ color: 0xb2b5ba, metalness: 1, roughness: 0.32 }), turned),
@@ -472,7 +472,9 @@ function makeMaterials() {
     seal: phys({ color: 0x0d0d0f, metalness: 0, roughness: 0.55 }),
     rubberDisc: surface(phys({ color: 0x1a1b1d, metalness: 0, roughness: 0.84, sheen: 0.3, sheenRoughness: 0.8, sheenColor: 0x2a2b2e }), moulded),
     // black anodised billet (JXB): satin, bead-blasted, soft broad highlights
-    anodized: surface(phys({ color: 0x17181b, metalness: 0.5, roughness: 0.44, clearcoat: 0.08, clearcoatRoughness: 0.5 }), { key: 'anod', bump: [[6e-6, 3000]] }),
+    anodized: surface(phys({ color: 0x18191c, metalness: 0.55, roughness: 0.34, clearcoat: 0.12, clearcoatRoughness: 0.4 }), { key: 'anod', bump: [[6e-6, 3000]] }),
+    // cast aluminium (OEM carrier arch): grey, dull, fine casting skin
+    cast: surface(phys({ color: 0xa9adb2, metalness: 1, roughness: 0.56 }), { key: 'cast', bump: [[2.6e-5, 900], [8e-6, 3000]], mottle: [0.35, 500] }),
     // machined aluminium (Cardanic PU housing): turned band, bright but not chrome
     billetBare: surface(phys({ color: 0xd3d6da, metalness: 1, roughness: 0.3 }), turned),
     insert: phys({ color: 0x0f0f11, metalness: 0, roughness: 0.62 }),
@@ -481,7 +483,7 @@ function makeMaterials() {
     forged: surface(phys({ color: 0x131416, metalness: 0, roughness: 0.5, clearcoat: 0.14, clearcoatRoughness: 0.42 }), forging),
     darkSteel: surface(phys({ color: 0x5d6168, metalness: 1, roughness: 0.38 }), turned),
     blackOxide: surface(phys({ color: 0x232427, metalness: 0.85, roughness: 0.42 }), { key: 'oxide', bump: [[1e-5, 2000]] }),
-    rubber: surface(phys({ color: 0x1c1d1f, metalness: 0, roughness: 0.9, sheen: 0.35, sheenRoughness: 0.85, sheenColor: 0x303134 }), moulded),
+    rubber: surface(phys({ color: 0x222326, metalness: 0, roughness: 0.92, sheen: 0.35, sheenRoughness: 0.85, sheenColor: 0x34353a }), moulded),
     // cast polyurethane: saturated orange (kept below clipping so the tone mapper does not wash it to salmon)
     // (not tone mapped: AgX washes a lit saturated orange to salmon; the PU in the photos is a deep cast orange)
     pu85: phys({ color: 0xd9570b, metalness: 0, roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.3, toneMapped: false }),
@@ -1065,7 +1067,7 @@ function buildCarrier(M: Mats, support: SupportType | undefined, accent: boolean
     // traverse clockwise: reverse the list (it was built from the carrier outward)
     add(latheX(filleted(pts.reverse(), 0.5, 2), 72), M.insert);
     // ears low on both sides, drilled with big mounting eyes
-    for (const side of [1, -1] as const) for (const geo of earGeometries(Ro, -0.6 * Ro + 3.5, 7, 32, 36, 76, 16, 8.4, side, 0, false, 9)) add(geo, housing);
+    for (const side of [1, -1] as const) for (const geo of earGeometries(Ro, -0.6 * Ro + 3.5, 7, 32, 36, 84, 16, 8.4, side, 0, false, 9)) add(geo, housing);
     // set screw in the band
     const ss = new THREE.CylinderGeometry(2.6 * MM, 2.6 * MM, 1.4 * MM, 16);
     const ssm = add(ss, M.blackOxide, false);
@@ -1087,7 +1089,7 @@ function buildCarrier(M: Mats, support: SupportType | undefined, accent: boolean
     add(
       latheX(
         filleted(
-          [[21.6, rb], [-31.2, rb], [-32, rb + 0.9], [-32, 38.6], [-31.2, 39.4], [-9, 39.4], [-9, 48.6], [-23, 48.6], [-23, 58.6], [-22.4, 59.2], [-22, 59.2], [-22, 50.6], [21.6, 50.6]],
+          [[21.6, rb], [-31.2, rb], [-32, rb + 0.9], [-32, 36.8], [-31.2, 37.6], [-8, 37.6], [-8, 48.6], [-23, 48.6], [-23, 58.6], [-22.4, 59.2], [-22, 59.2], [-22, 50.6], [21.6, 50.6]],
           1.1,
           3,
           true,
@@ -1097,41 +1099,53 @@ function buildCarrier(M: Mats, support: SupportType | undefined, accent: boolean
       supportMat(M, support),
     );
     // the channel between the face lip and the raised sleeve sits in shadow
-    add(latheX([[-9.05, 39.6], [-9.05, 48.4], [-9.8, 48.4], [-9.8, 39.6], [-9.05, 39.6]], 96), M.puDeep, false);
-    add(latheX([[-9.1, 39.45], [-16, 39.45], [-16, 39.3], [-9.1, 39.3], [-9.1, 39.45]], 96), M.puDeep, false);
+    add(latheX([[-8.8, 37.8], [-8.8, 48.4], [-8.05, 48.4], [-8.05, 37.8], [-8.8, 37.8]], 96), M.puDeep, false);
+    add(latheX([[-17, 37.5], [-17, 37.66], [-8.1, 37.66], [-8.1, 37.5], [-17, 37.5]], 96), M.puDeep, false);
+    add(latheX([[-16, 48.44], [-16, 48.56], [-8.1, 48.56], [-8.1, 48.44], [-16, 48.44]], 96), M.puDeep, false);
     for (const side of [1, -1] as const) for (const geo of earGeometries(Ro, -Ro + 5.2, 5.2, 38, 20, 80, 10, 4.6, side, 9, true, 10)) add(geo, housing);
   } else {
     // OEM: rubber donut, pressed steel ring, stamped hat bracket with ears at the centre line
     add(latheX(filleted([[19, rb], [-19, rb], [-20, rb + 1.5], [-20, 38], [-15, 43], [-15, 49], [-20, 53], [-20, 55.5], [20, 55.5], [20, 53], [15, 49], [15, 43], [20, 38], [20, rb + 1.5]], 1.2, 2, true), 72), M.rubber);
     add(latheX([[-20.8, 54.4], [-20.8, 57.2], [-20, 58], [20, 58], [20.8, 57.2], [20.8, 54.4], [20, 54.4], [20, 57], [-20, 57], [-20, 54.4], [-20.8, 54.4]], 96), M.zinc);
-    // stamped steel arch over the donut with two pressed ribs, legs descending past the centre line to outboard
-    // feet with slotted holes, folded edges and corner gussets (the OEM bracket shape, in zinc-plated sheet)
-    add(latheX([[-17, 58], [-17, 61], [17, 61], [17, 58], [-17, 58]], 96, Math.PI, Math.PI), M.zinc);
-    for (const rx of [-8.5, 8.5]) add(latheX(filleted([[rx - 2.6, 60.6], [rx - 1.6, 62.6], [rx + 1.6, 62.6], [rx + 2.6, 60.6]], 0.8, 2), 96, Math.PI, Math.PI), M.zinc);
-    const footY = -40;
+    // cast aluminium arch housing round the donut with two pocketed (ribbed) legs down to drilled feet, as on the
+    // OEM carrier in the workshop photo
+    add(latheX(filleted([[-17, 58.2], [-17, 62.6], [-15.4, 64.2], [15.4, 64.2], [17, 62.6], [17, 58.2], [-17, 58.2]], 1.2, 2), 96), M.cast);
+    const leg = mmShape((sh) => {
+      const P: [number, number][] = [[44.5, 46], [66, 34], [86, 0], [97, -38], [99, -44], [99, -51], [62, -51], [62, -44], [66, -36], [63.5, -8]];
+      sh.moveTo(P[0][0] * MM, P[0][1] * MM);
+      for (const [x, y] of P.slice(1)) sh.lineTo(x * MM, y * MM);
+      sh.lineTo(P[0][0] * MM, P[0][1] * MM);
+      const pocket = new THREE.Path();
+      const Q: [number, number][] = [[61, 22], [76, 9], [86, -30], [70, -32]];
+      pocket.moveTo(Q[0][0] * MM, Q[0][1] * MM);
+      for (const [x, y] of Q.slice(1)) pocket.lineTo(x * MM, y * MM);
+      pocket.lineTo(Q[0][0] * MM, Q[0][1] * MM);
+      sh.holes.push(pocket);
+    });
+    const web = mmShape((sh) => {
+      const Q: [number, number][] = [[61, 22], [76, 9], [86, -30], [70, -32]];
+      sh.moveTo(Q[0][0] * MM, Q[0][1] * MM);
+      for (const [x, y] of Q.slice(1)) sh.lineTo(x * MM, y * MM);
+      sh.lineTo(Q[0][0] * MM, Q[0][1] * MM);
+    });
+    // shape (z, y) extruded along +Z, turned so the extrusion runs along X and the outline lies in Z-Y
+    const toYZ = (geo: THREE.BufferGeometry, width: number) => {
+      geo.rotateY(-Math.PI / 2);
+      geo.translate((width / 2) * MM, 0, 0);
+      return geo;
+    };
     for (const side of [1, -1] as const) {
-      const leg = new RoundedBoxGeometry(34 * MM, (0 - footY) * MM, 2.8 * MM, 1, 0.6 * MM);
-      leg.translate(0, (footY / 2) * MM, side * 59.6 * MM);
-      add(leg, M.zinc);
-      for (const ex of [-1, 1]) {
-        const edge = new RoundedBoxGeometry(1.6 * MM, (0 - footY) * MM, 5 * MM, 1, 0.5 * MM);
-        edge.translate(ex * 16.4 * MM, (footY / 2) * MM, side * 62 * MM);
-        add(edge, M.zinc);
+      const frame = toYZ(plateGeo(leg, 30, 1.4, 12), 30);
+      const rib = toYZ(plateGeo(web, 7, 0.6, 12), 7);
+      if (side < 0) {
+        mirrorZ(frame);
+        mirrorZ(rib);
       }
-      const [pg] = earGeometries(60.6, footY + 1.4, 2.8, 42, 58, 84, 11, 5.8, side, 4, true, 6);
-      add(pg, M.zinc);
-      for (const ex of [-1, 1]) {
-        const gus = mmShape((sh) => {
-          sh.moveTo(0, 0);
-          sh.lineTo(11 * MM, 0);
-          sh.lineTo(0, 11 * MM);
-          sh.lineTo(0, 0);
-        });
-        const gg = plateGeo(gus, 1.6, 0.3);
-        gg.rotateY(side > 0 ? -Math.PI / 2 : Math.PI / 2);
-        gg.translate(ex * 12 * MM, (footY + 1.4) * MM, side * 61 * MM);
-        add(gg, M.zinc, false);
-      }
+      add(frame, M.cast);
+      add(rib, M.cast);
+      const hole = new THREE.CircleGeometry(5.6 * MM, 24).rotateX(-Math.PI / 2);
+      hole.translate(0, -43.9 * MM, side * 86 * MM);
+      add(hole, M.seal, false);
     }
   }
   return g;
@@ -1468,7 +1482,7 @@ function studioEnvironment() {
   const r = new THREE.Mesh(room, wall);
   r.position.y = 2.5;
   env.add(r);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshBasicMaterial({ color: 0x242528 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshBasicMaterial({ color: 0x313236 }));
   geos.push(floor.geometry);
   mats.push(floor.material);
   floor.rotation.x = -Math.PI / 2;
@@ -1484,9 +1498,9 @@ function studioEnvironment() {
     p.lookAt(0, 0, 0);
     env.add(p);
   };
-  panel(10, 0.55, 13, [0, 4.6, 1.1]); // the long overhead strip
+  panel(10, 0.4, 18, [0, 4.6, 1.1]); // the long overhead strip
   panel(12, 7, 0.32, [0, 6.4, -1.5]); // dim ceiling bounce
-  panel(9, 0.32, 4.2, [0, 1.5, -5.4], 0xdfe8ff); // cool rim strip behind
+  panel(9, 0.2, 6.5, [0, 1.5, -5.4], 0xdfe8ff); // narrow cool rim strip behind
   panel(6.5, 2.6, 1.7, [0.4, 1.0, 5.8], 0xfaf7f2); // soft frontal card (machined faces and zinc read as metal)
   panel(2.4, 3.2, 1.6, [-6.2, 1.2, 1.4]); // side cards for flange and carrier faces
   panel(2.4, 3.2, 1.6, [6.2, 1.2, 1.4]);
@@ -1708,7 +1722,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   const graze = new THREE.DirectionalLight(0xfff6ec, KEY * 0.32);
   graze.position.set(-3, 0.45, 0.9);
   scene.add(graze);
-  scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x08080a, envTex ? 0.12 : 0.6));
+  scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x26272b, envTex ? 0.2 : 0.6));
 
   // charcoal floor under the shaft, fading into the page black; unlit and not tone mapped so it reads as a backdrop
   const FLOOR_Y = -0.092;
@@ -1759,7 +1773,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   const warmGeo = new THREE.BoxGeometry(0.001, 0.001, 0.001);
   const warmup = new THREE.Group();
   warmup.visible = false;
-  for (const mat of [M.paint, M.weld, M.machined, M.faced, M.cup, M.oxide, M.cross, M.zinc, M.zincDark, M.bronze, M.seal, M.rubberDisc, M.anodized, M.billetBare, M.insert, M.rubber, M.pu85, M.pu95, M.accent, M.blackOxide, M.splines, M.spot, M.arrow, M.etch]) {
+  for (const mat of [M.paint, M.weld, M.machined, M.faced, M.cup, M.oxide, M.cross, M.zinc, M.zincDark, M.bronze, M.seal, M.rubberDisc, M.anodized, M.billetBare, M.insert, M.rubber, M.pu85, M.pu95, M.accent, M.blackOxide, M.splines, M.spot, M.cast, M.puDeep, M.arrow, M.etch]) {
     const w = new THREE.Mesh(warmGeo, mat);
     w.castShadow = w.receiveShadow = true;
     warmup.add(w);
@@ -2052,13 +2066,14 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       centers[i] = slot;
     }
     // in-tube slip assembly
-    const want = n.slip === 'in_tube_slip' ? `${n.odMm}:${n.slipTravelMm}` : '';
+    const rS = count === 0 && front ? Math.min(front.weldR, R) : R;
+    const want = n.slip === 'in_tube_slip' ? `${n.odMm}:${n.slipTravelMm}:${(rS * 1000).toFixed(1)}` : '';
     if (slip && slip.sig !== want) {
       disposeObj(slip.obj, true);
       slip = null;
     }
     if (want && !slip) {
-      const built = optional('in-tube slip', () => buildInlineSlip(M, n.odMm / 2000, n.slipTravelMm));
+      const built = optional('in-tube slip', () => buildInlineSlip(M, R, n.slipTravelMm, rS));
       if (built) {
         shaft.add(built.g);
         slip = { sig: want, obj: built.g, span: built.span, pop: opts.reducedMotion ? 1 : 0 };
@@ -2084,8 +2099,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     const slipSpan = slip ? slip.span : 0;
     if (slip) {
       // one-piece: behind the front joint (E36 style); multi-piece: ahead of the first carrier, like the OEM shafts
-      slipAt = centers.length ? splits[0] - joints[0] - 0.06 - slipSpan : frontLen + Math.max(0.07, L * 0.1);
-      slipAt = Math.max(frontLen + 0.05, slipAt);
+      slipAt = centers.length ? Math.max(frontLen + 0.05, splits[0] - joints[0] - 0.06 - slipSpan) : frontLen;
     }
     return {
       L,
@@ -2249,15 +2263,21 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     M.ripple.repeat.set(Math.max(1, Math.round((2 * Math.PI * cur.R) / (72 * 0.0026))), 1);
     let longest = 0;
     runs.forEach(([a, b, rA, rB], i) => {
+      // a part welded straight to the next (the one-piece in-tube slip on its front fitting): one bead, no tube
+      const none = b - a < 0.004;
       const len = Math.max(b - a, 0.03);
       const ra = Math.min(rA, cur!.R * 1.6);
       const rb = Math.min(rB, cur!.R * 1.6);
-      tubes[i].geometry.dispose();
-      tubes[i].geometry = tubeGeometry(len, cur!.R, ra, rb);
-      tubes[i].position.x = a;
+      tubes[i].visible = !none;
+      beads[2 * i + 1].visible = !none;
+      if (!none) {
+        tubes[i].geometry.dispose();
+        tubes[i].geometry = tubeGeometry(len, cur!.R, ra, rb);
+        tubes[i].position.x = a;
+      }
       setBead(beads[2 * i], a, ra, false);
       setBead(beads[2 * i + 1], a + len, rb, true);
-      if (len > runs[longest][1] - runs[longest][0]) longest = i;
+      if (b - a > runs[longest][1] - runs[longest][0]) longest = i;
     });
     contact?.setLength(cur.L);
     renderer.shadowMap.needsUpdate = true;
@@ -2282,20 +2302,20 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     label.visible = len > 0.2 && !!M.label.map;
     // alignment arrows either side of every joint between sections and of the in-tube slip, pointing at each other
     const marks: [number, boolean][] = [];
-    const room = (x: number) => runs.some(([p, q]) => x - 0.026 > p + 0.02 && x + 0.026 < q - 0.02);
+    const room = (x: number) => runs.some(([p, q]) => x - 0.04 > p + 0.02 && x + 0.04 < q - 0.02);
     for (let i = 0; i < centers.length; i++) {
       if (!pr.centers[i]) continue;
       const { a: ca, b: cb } = pr.centers[i];
-      marks.push([ca - 0.075, false], [cb + 0.06, true]);
+      marks.push([ca - 0.085, false], [cb + 0.07, true]);
     }
-    if (pr.slip) marks.push([pr.slip.a - 0.06, false], [pr.slip.b + 0.06, true]);
+    if (pr.slip) marks.push([pr.slip.a - 0.07, false], [pr.slip.b + 0.07, true]);
     let k = 0;
-    const aw = Math.min(0.05, Math.max(0.034, cur.R * 0.9));
+    const aw = Math.min(0.075, Math.max(0.05, cur.R * 1.5));
     for (const [x, flip] of marks) {
       if (!room(x)) continue;
       const m = decal(arrows, k++, M.arrow);
       m.geometry.dispose();
-      m.geometry = wrapPatch(R, aw, aw / R, 1.25, flip);
+      m.geometry = wrapPatch(R, aw, (aw * 0.45) / R, 1.25, flip);
       m.position.x = x;
       m.visible = !!M.arrow.map;
     }
@@ -2352,9 +2372,9 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
     const aspect = w / h;
-    if (target === 'front') return viewDir(50, 20);
-    if (target === 'rear') return viewDir(-50, 20);
-    if (target === 'center' || target === 'center2') return viewDir(36, 17);
+    if (target === 'front') return viewDir(34, 24);
+    if (target === 'rear') return viewDir(-36, 22);
+    if (target === 'center' || target === 'center2') return viewDir(30, 18);
     const compact = h < 300 || aspect > 2;
     return viewDir(azimuthFor(compact ? 12 : 15, compact ? 11 : 18), compact ? 11 : 18);
   }
@@ -2558,6 +2578,10 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       el.dataset.k = String(key);
       el.style.opacity = visible ? '1' : '0';
       const ow = el.offsetWidth;
+      if (!ow && visible) {
+        el.dataset.k = '';
+        setTimeout(requestRender, 300);
+      }
       const flip = sx + ow > w - 6 && sx - ow > 6;
       el.style.flexDirection = flip ? 'row-reverse' : '';
       el.style.transform = `translate(${flip ? sx - ow + 9 : sx}px, ${sy}px)`;

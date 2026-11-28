@@ -1,227 +1,295 @@
 import type { ComponentChildren } from 'preact';
-import type { Construction, EndType, FlangeType, JointType, Position, SlipType, SupportType } from '@cardanic/shared';
+import type { Construction, EndType, FlangeType, JointType, NormalizedShaft, Position, SlipType, SupportType } from '@cardanic/shared';
+import { Boot, CentreLine, CenterSupportSide, CvJoint, Dim, FlexDisc, GridBg, Place, SOLID, Swage, Tube, UJoint, cvGeometry, flexGeometry, inkFor, ujointGeometry, type Ink, type OuterYoke } from './techdraw.tsx';
 
 /** Small line pictograms for option cards. Stroke uses currentColor; the accent marks the option's key feature. */
 
 const ACC = '#ff5b14';
+/** Option-card drawing tile, 112 x 56, same print language as the measuring sheet. */
+const TW = 112;
+const TH = 56;
+const HID_ICON = '3 2';
 const svg = (children: ComponentChildren, label?: string) => (
-  <svg viewBox="0 0 64 40" width="64" height="40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden={label ? undefined : 'true'} role={label ? 'img' : undefined} aria-label={label}>
-    {children}
+  <svg viewBox={`0 0 ${TW} ${TH}`} width={TW} height={TH} class="block rounded-[2px] bg-[#0d0e10]" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden={label ? undefined : 'true'} role={label ? 'img' : undefined} aria-label={label}>
+    <g opacity={0.06} stroke-width={1}>
+      {[14, 28, 42, 56, 70, 84, 98].map((x) => (
+        <path d={`M${x} 0 V${TH}`} />
+      ))}
+      {[14, 28, 42].map((y) => (
+        <path d={`M0 ${y} H${TW}`} />
+      ))}
+    </g>
+    <g transform={`translate(0 ${TH / 2})`}>
+      <path d={`M2 0 H${TW - 2}`} stroke-width={0.6} stroke-dasharray="7 2 1.5 2" opacity={0.45} />
+      {children}
+    </g>
   </svg>
 );
+const ICON_INK: Ink = { w: 1, thin: 0.7 };
 
 export function ConstructionIcon({ c }: { c: Construction }) {
   const n = c === 'three_piece' ? 3 : c === 'two_piece' ? 2 : 1;
-  const x0 = 6;
-  const x1 = 58;
-  const seg = (x1 - x0) / n;
-  const parts = [];
-  for (let i = 0; i < n; i++) {
-    const a = x0 + i * seg + (i ? 3 : 4);
-    const b = x0 + (i + 1) * seg - (i < n - 1 ? 3 : 4);
-    parts.push(<rect x={a} y={16} width={b - a} height={8} rx={1} />);
-  }
-  const supports = [];
-  for (let i = 1; i < n; i++) {
-    const x = x0 + i * seg;
-    supports.push(
-      <g>
-        <rect x={x - 3} y={11} width={6} height={18} rx={1.5} stroke={ACC} />
-        <line x1={x} y1={5} x2={x} y2={11} stroke={ACC} />
-      </g>,
-    );
-  }
+  const u = 2.7;
+  const x0 = 14;
+  const x1 = TW - 12;
+  const supports = Array.from({ length: n - 1 }, (_, i) => x0 + ((x1 - x0) * (i + 1)) / n);
+  const rt = 5.8;
+  const segs: [number, number][] = [];
+  for (let i = 0; i < n; i++) segs.push([i === 0 ? x0 + 6 : supports[i - 1]! + 7, i === n - 1 ? x1 - 6 : supports[i]! - 7]);
   return svg(
     <>
-      <line x1={3} y1={13} x2={3} y2={27} />
-      <line x1={61} y1={13} x2={61} y2={27} />
-      {parts}
-      {supports}
+      {segs.map(([a, b]) => (
+        <Tube x0={a} x1={b} r={rt} wall={1.2} ink={ICON_INK} weight={false} />
+      ))}
+      {[x0, x1].map((x, i) => (
+        <Place x={x} y={0} mirror={i === 1}>
+          <UJoint u={u} rNeck={rt} outer="flange" ink={ICON_INK} />
+        </Place>
+      ))}
+      {supports.map((x) => (
+        <g>
+          <rect x={x - 6.5} y={-1.6} width={6} height={3.2} fill={SOLID} stroke-width={0.7} />
+          <Place x={x} y={0}>
+            <CenterSupportSide u={2.9} kind="cardanic_pu" ink={ICON_INK} />
+          </Place>
+        </g>
+      ))}
     </>,
   );
 }
 
-const SERIES_R: Partial<Record<JointType, number>> = { ujoint_1310: 7.5, ujoint_1330: 8.2, ujoint_1350: 9, ujoint_1410: 10, ujoint_1480: 11 };
-
-function Cross({ cx, r }: { cx: number; r: number }) {
-  return (
-    <g>
-      <line x1={cx - r} y1={20} x2={cx + r} y2={20} stroke={ACC} />
-      <line x1={cx} y1={20 - r} x2={cx} y2={20 + r} stroke={ACC} />
-      <circle cx={cx} cy={20} r={2} fill={ACC} stroke="none" />
-      <path d={`M${cx - r - 8} ${20 - r} h6 v${2 * r} h-6`} />
-      <path d={`M${cx + r + 8} ${20 - r} h-6 v${2 * r} h6`} />
-    </g>
-  );
-}
+const SERIES_U: Partial<Record<JointType, number>> = { ujoint_1310: 5.5, ujoint_1330: 5.9, ujoint_1350: 6.2, ujoint_1410: 6.9, ujoint_1480: 7.4 };
 
 export function JointIcon({ j }: { j: JointType }) {
   if (j === 'cv') {
+    const u = 4.7;
     return svg(
       <>
-        <line x1={4} y1={20} x2={18} y2={20} />
-        <rect x={18} y={9} width={22} height={22} rx={8} />
-        <circle cx={29} cy={20} r={5} stroke={ACC} />
-        <line x1={40} y1={20} x2={60} y2={20} />
+        <rect x={14} y={-15} width={6} height={30} rx={1} stroke-width={0.7} stroke-dasharray={HID_ICON} />
+        <Place x={22} y={0}>
+          <CvJoint u={u} ink={ICON_INK} />
+        </Place>
+        <Tube x0={22 + 7 * u} x1={TW + 4} r={9} wall={2} ink={ICON_INK} weight={false} />
       </>,
     );
   }
   if (j === 'flex_disc') {
+    const u = 4.5;
     return svg(
       <>
-        <line x1={4} y1={20} x2={22} y2={20} />
-        <path d="M32 6 L44 13 L44 27 L32 34 L20 27 L20 13 Z" stroke={ACC} />
-        {[0, 1, 2, 3, 4, 5].map((i) => {
-          const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
-          return <circle cx={32 + 8 * Math.cos(a)} cy={20 + 8 * Math.sin(a)} r={1.4} fill="currentColor" stroke="none" />;
-        })}
-        <line x1={44} y1={20} x2={60} y2={20} />
+        <rect x={10} y={-12} width={6} height={24} rx={1} stroke-width={0.7} stroke-dasharray={HID_ICON} />
+        <Place x={26} y={0}>
+          <FlexDisc u={u} rNeck={9} ink={ICON_INK} />
+        </Place>
+        <Tube x0={26 + 4.9 * u} x1={TW + 4} r={9} wall={2} ink={ICON_INK} weight={false} />
       </>,
     );
   }
   if (j === 'double_cardan') {
+    const u = 4.1;
+    const c1 = 36;
+    const c2 = c1 + 5.4 * u;
     return svg(
       <>
-        <line x1={2} y1={20} x2={8} y2={20} />
-        <Cross cx={20} r={6} />
-        <rect x={29} y={15} width={6} height={10} rx={1} />
-        <Cross cx={44} r={6} />
-        <line x1={56} y1={20} x2={62} y2={20} />
+        <Tube x0={-4} x1={c1 - 2.9 * u} r={8} wall={2} ink={ICON_INK} weight={false} />
+        <Tube x0={c2 + 2.9 * u} x1={TW + 4} r={8} wall={2} ink={ICON_INK} weight={false} />
+        {/* centring yoke holding both crosses */}
+        {[-1, 1].map((sg) => (
+          <rect x={c1 - 1.3 * u} y={sg < 0 ? -3.45 * u : 1.9 * u} width={c2 - c1 + 2.6 * u} height={1.55 * u} rx={0.5 * u} fill={SOLID} stroke-width={1} />
+        ))}
+        <Place x={c1} y={0} mirror>
+          <UJoint u={u} rNeck={8} outer="none" ink={ICON_INK} />
+        </Place>
+        <Place x={c2} y={0}>
+          <UJoint u={u} rNeck={8} outer="none" ink={ICON_INK} />
+        </Place>
       </>,
     );
   }
-  const r = SERIES_R[j] ?? 9;
+  const u = SERIES_U[j] ?? 6.2;
+  const cx = 54;
   return svg(
     <>
-      <line x1={4} y1={20} x2={32 - r - 8} y2={20} />
-      <Cross cx={32} r={r} />
-      <line x1={32 + r + 8} y1={20} x2={60} y2={20} />
+      <Tube x0={-4} x1={cx - 4.4 * u} r={10.5} wall={2.4} ink={ICON_INK} weight={false} />
+      <Tube x0={cx + 2.9 * u} x1={TW + 4} r={10.5} wall={2.4} ink={ICON_INK} weight={false} />
+      <Place x={cx} y={0}>
+        <UJoint u={u} rNeck={10.5} outer="tube" ink={ICON_INK} />
+      </Place>
     </>,
   );
 }
 
+/** Flanges seen end-on: outline, pilot, bolt circle (dash-dot) and bolt holes with centre marks. */
 export function FlangeIcon({ f }: { f: FlangeType }) {
   const lobes = f === 'flex_3arm' ? 3 : f === 'lobed_4arm' ? 4 : 0;
   const bolts = f === 'round_6' ? 6 : f === 'flex_3arm' ? 3 : 4;
+  const R = 22;
   const pts: string[] = [];
-  for (let i = 0; i <= 96; i++) {
-    const a = (i / 96) * Math.PI * 2 - Math.PI / 2;
-    const w = lobes ? Math.pow((1 + Math.cos(lobes * (a + Math.PI / 2 - (f === 'lobed_4arm' ? Math.PI / 4 : 0)))) / 2, 1.4) : 1;
-    const r = lobes ? 7 + 9 * w : 15;
-    pts.push(`${(32 + r * Math.cos(a)).toFixed(2)},${(20 + r * Math.sin(a)).toFixed(2)}`);
+  for (let i = 0; i <= 120; i++) {
+    const a = (i / 120) * Math.PI * 2 - Math.PI / 2;
+    const w = lobes ? Math.pow((1 + Math.cos(lobes * (a + Math.PI / 2 - (f === 'lobed_4arm' ? Math.PI / 4 : 0)))) / 2, 1.6) : 1;
+    const r = lobes ? 10 + 12 * w : R;
+    pts.push(`${(56 + r * Math.cos(a)).toFixed(2)},${(r * Math.sin(a)).toFixed(2)}`);
   }
+  const pcd = 16;
   return svg(
     <>
-      <polygon points={pts.join(' ')} />
-      <circle cx={32} cy={20} r={4} />
+      <path d={`M56 ${-R - 3} V${R + 3}`} stroke-width={0.6} stroke-dasharray="7 2 1.5 2" opacity={0.45} />
+      <polygon points={pts.join(' ')} fill={SOLID} stroke-width={1} />
+      <circle cx={56} cy={0} r={pcd} stroke-width={0.6} stroke-dasharray="7 2 1.5 2" opacity={0.5} />
+      <circle cx={56} cy={0} r={6.5} stroke-width={1} />
+      <circle cx={56} cy={0} r={4.2} stroke-width={0.7} />
       {Array.from({ length: bolts }, (_, i) => {
-        const a = (i / bolts) * Math.PI * 2 - Math.PI / 2 + (f === 'lobed_4arm' ? Math.PI / 4 : f === 'round_4' ? Math.PI / 4 : 0);
-        return <circle cx={32 + 11.5 * Math.cos(a)} cy={20 + 11.5 * Math.sin(a)} r={1.6} fill={ACC} stroke="none" />;
+        const a = (i / bolts) * Math.PI * 2 - Math.PI / 2 + (f === 'lobed_4arm' || f === 'round_4' ? Math.PI / 4 : 0);
+        const x = 56 + pcd * Math.cos(a);
+        const y = pcd * Math.sin(a);
+        return (
+          <g>
+            <circle cx={x} cy={y} r={2.3} fill="#0d0e10" stroke={ACC} stroke-width={1} />
+            <path d={`M${x - 3.4} ${y} H${x + 3.4} M${x} ${y - 3.4} V${y + 3.4}`} stroke-width={0.5} opacity={0.6} />
+          </g>
+        );
       })}
     </>,
   );
 }
 
 export function EndIcon({ e }: { e: EndType }) {
-  if (e === 'slip_yoke') {
-    return svg(
-      <>
-        <line x1={4} y1={20} x2={14} y2={20} />
-        <rect x={14} y={13} width={30} height={14} rx={2} />
-        {[20, 26, 32, 38].map((x) => (
-          <line x1={x} y1={13} x2={x} y2={27} stroke-width={1} opacity={0.5} />
-        ))}
-        <rect x={44} y={16} width={14} height={8} rx={1} stroke={ACC} />
-      </>,
-    );
-  }
-  if (e === 'weld_yoke') {
-    return svg(
-      <>
-        <line x1={4} y1={20} x2={24} y2={20} />
-        <path d="M24 10 h14 M24 30 h14 M24 10 v20" />
-        <rect x={38} y={14} width={20} height={12} rx={1} stroke={ACC} stroke-dasharray="2 2" />
-      </>,
-    );
-  }
   if (e === 'cv_flange') {
+    const u = 4.7;
     return svg(
       <>
-        <line x1={4} y1={20} x2={20} y2={20} />
-        <rect x={20} y={8} width={18} height={24} rx={6} />
-        <line x1={38} y1={6} x2={38} y2={34} stroke={ACC} stroke-width={2} />
-        {[11, 17, 23, 29].map((y) => (
-          <line x1={38} y1={y} x2={46} y2={y} stroke={ACC} />
-        ))}
+        <Place x={24} y={0}>
+          <CvJoint u={u} ink={ICON_INK} />
+        </Place>
+        <Tube x0={24 + 7 * u} x1={TW + 4} r={9} wall={2} ink={ICON_INK} weight={false} />
+        <path d="M24 -16 V16" stroke={ACC} stroke-width={1.4} />
       </>,
     );
   }
+  const outer: OuterYoke = e === 'slip_yoke' ? 'slip' : e === 'weld_yoke' ? 'open' : 'flange';
+  const u = 5.3;
+  const cx = outer === 'slip' ? 64 : 42;
   return svg(
     <>
-      <line x1={4} y1={20} x2={30} y2={20} />
-      <rect x={30} y={13} width={8} height={14} rx={1} />
-      <rect x={38} y={5} width={5} height={30} rx={1} stroke={ACC} />
-      {[10, 30].map((y) => (
-        <line x1={43} y1={y} x2={50} y2={y} />
-      ))}
+      <Tube x0={cx + 2.9 * u} x1={TW + 4} r={12} wall={2.4} ink={ICON_INK} weight={false} />
+      <Place x={cx} y={0}>
+        <UJoint u={u} rNeck={12} outer={outer} ink={ICON_INK} />
+      </Place>
+      {outer === 'flange' && <path d={`M${cx - 3.85 * u} -23 V23`} stroke={ACC} stroke-width={1.4} />}
+      {outer === 'slip' && <path d={`M${cx - 6.6 * u} ${-1.5 * u} H${cx - 2.8 * u} M${cx - 6.6 * u} ${1.5 * u} H${cx - 2.8 * u}`} stroke={ACC} stroke-width={1.2} />}
     </>,
   );
 }
 
-const SUPPORT_FILL: Record<SupportType, string> = { oem_rubber: '#1d1e21', cardanic_pu: '#ff5b14', cardanic_pu95: '#d9440c', jxb: '#c9ccd2' };
+const SUPPORT_RING: Record<SupportType, string> = { oem_rubber: '#26272b', cardanic_pu: ACC, cardanic_pu95: '#c2410c', jxb: '#26272b' };
 
+/** Center supports seen end-on: each bracket drawn the way the real part is made. */
 export function SupportIcon({ s }: { s: SupportType }) {
+  const cx = 56;
+  const ring = SUPPORT_RING[s];
+  const bearing = (
+    <g>
+      <circle cx={cx} cy={2} r={8.2} fill={SOLID} stroke-width={1} />
+      <circle cx={cx} cy={2} r={5.6} stroke-width={0.7} />
+      <circle cx={cx} cy={2} r={3.6} fill="#0d0e10" stroke-width={0.8} />
+    </g>
+  );
+  if (s === 'jxb') {
+    return svg(
+      <>
+        {/* billet bracket: tall arch with drilled mounting eyes, black anodised */}
+        <path d={`M${cx - 30} 20 H${cx - 20} L${cx - 15} 6 A15 15 0 0 1 ${cx + 15} 6 L${cx + 20} 20 H${cx + 30} V24 H${cx - 30} Z`} fill="#1b1c20" stroke-width={1} />
+        {[cx - 25, cx + 25].map((x) => (
+          <circle cx={x} cy={21.5} r={1.6} fill="#0d0e10" stroke-width={0.8} />
+        ))}
+        <circle cx={cx} cy={2} r={17} fill="#1b1c20" stroke-width={1} />
+        <circle cx={cx} cy={2} r={14} fill={ring} stroke-width={0.8} />
+        <path d={`M${cx - 11} -9 A16 16 0 0 1 ${cx + 11} -9`} stroke-width={0.5} opacity={0.6} />
+        {bearing}
+      </>,
+    );
+  }
+  if (s === 'oem_rubber') {
+    return svg(
+      <>
+        {/* stamped zinc strap with flat feet, rubber with moulded voids */}
+        <path d={`M${cx - 30} 18 H${cx - 18} C${cx - 18} -20 ${cx + 18} -20 ${cx + 18} 18 H${cx + 30}`} stroke-width={1.6} />
+        <path d={`M${cx - 30} 21 H${cx - 16} M${cx + 16} 21 H${cx + 30}`} stroke-width={1} />
+        {[cx - 24, cx + 24].map((x) => (
+          <path d={`M${x - 2.5} 19.5 H${x + 2.5}`} stroke-width={1} stroke-dasharray="1.5 1" />
+        ))}
+        <circle cx={cx} cy={2} r={16} fill={ring} stroke-width={1} />
+        <path d={`M${cx - 12} -2 A12.5 12.5 0 0 1 ${cx - 3} -9.6 M${cx + 3} -9.6 A12.5 12.5 0 0 1 ${cx + 12} -2`} stroke-width={1.6} opacity={0.6} />
+        {bearing}
+      </>,
+    );
+  }
   return svg(
     <>
-      <line x1={4} y1={24} x2={60} y2={24} />
-      <path d="M18 8 h28" stroke-width={2} />
-      <path d="M22 8 v4 M42 8 v4" />
-      {s === 'jxb' ? (
-        <rect x={20} y={11} width={24} height={24} rx={3} fill="#2a2c30" />
-      ) : (
-        <rect x={20} y={11} width={24} height={24} rx={11} />
-      )}
-      <circle cx={32} cy={24} r={8} fill={s === 'jxb' ? '#1d1e21' : SUPPORT_FILL[s]} stroke={s === 'oem_rubber' ? 'currentColor' : 'none'} />
-      <circle cx={32} cy={24} r={3.2} fill="#0b0b0c" stroke="currentColor" />
+      {/* machined aluminium housing with two slotted tabs, polyurethane insert */}
+      <path d={`M${cx - 32} -2 H${cx - 16} V10 H${cx - 32} Z M${cx + 16} -2 H${cx + 32} V10 H${cx + 16} Z`} fill={SOLID} stroke-width={1} />
+      {[cx - 25, cx + 25].map((x) => (
+        <rect x={x - 3.2} y={2} width={6.4} height={3} rx={1.5} fill="#0d0e10" stroke-width={0.8} />
+      ))}
+      <circle cx={cx} cy={2} r={18} fill={SOLID} stroke-width={1.2} />
+      <circle cx={cx} cy={2} r={15.5} stroke-width={0.6} />
+      <circle cx={cx} cy={2} r={13.5} fill={ring} stroke-width={0.8} />
+      {bearing}
     </>,
   );
 }
 
 export function SlipIcon({ s }: { s: SlipType }) {
+  const arrow = (x0: number, x1: number, y: number) => (
+    <path d={`M${x0} ${y} H${x1} M${x0 + 4} ${y - 2.6} L${x0} ${y} L${x0 + 4} ${y + 2.6} M${x1 - 4} ${y - 2.6} L${x1} ${y} L${x1 - 4} ${y + 2.6}`} stroke={ACC} stroke-width={1.2} />
+  );
   if (s === 'none') {
     return svg(
       <>
-        <rect x={6} y={16} width={52} height={8} rx={1} />
-        <line x1={6} y1={10} x2={58} y2={10} stroke-dasharray="2 3" opacity={0.5} />
+        <Tube x0={20} x1={92} r={8} wall={2} ink={ICON_INK} weight={false} />
+        {[14, 98].map((x) => (
+          <g>
+            <rect x={x - 3} y={-14} width={6} height={28} rx={1} fill={SOLID} stroke-width={1} />
+            <path d={`M${x - 3} -14 L${x + 3} -8 M${x - 3} -6 L${x + 3} 0 M${x - 3} 2 L${x + 3} 8`} stroke-width={0.5} opacity={0.6} />
+          </g>
+        ))}
       </>,
     );
   }
   if (s === 'in_tube_slip') {
     return svg(
       <>
-        <rect x={6} y={14} width={30} height={12} rx={1} />
-        <rect x={26} y={16.5} width={32} height={7} rx={1} stroke={ACC} />
-        <path d="M30 8 h14 M40 5 l4 3 -4 3" stroke={ACC} />
+        <Tube x0={-4} x1={58} r={9} wall={2} ink={ICON_INK} weight={false} />
+        <Boot x0={58} x1={74} r0={8} r1={5} folds={3} ink={ICON_INK} />
+        <rect x={34} y={-4.2} width={60} height={8.4} fill={SOLID} stroke-width={1} />
+        <path d="M34 -2.4 H58 M34 2.4 H58" stroke-width={0.6} stroke-dasharray={HID_ICON} />
+        <Tube x0={92} x1={TW + 4} r={9} wall={2} ink={ICON_INK} weight={false} />
+        {arrow(40, 80, -19)}
       </>,
     );
   }
   if (s === 'cv_plunge') {
+    const u = 3.6;
     return svg(
       <>
-        <rect x={6} y={16} width={22} height={8} rx={1} />
-        <rect x={28} y={10} width={16} height={20} rx={7} />
-        <circle cx={36} cy={20} r={4} stroke={ACC} />
-        <line x1={44} y1={20} x2={58} y2={20} />
-        <path d="M29 5 h14 M39 2 l4 3 -4 3" stroke={ACC} />
+        <Place x={30} y={0}>
+          <CvJoint u={u} ink={ICON_INK} />
+        </Place>
+        <Tube x0={30 + 7 * u} x1={TW + 4} r={8} wall={2} ink={ICON_INK} weight={false} />
+        {arrow(22, 62, -20)}
       </>,
     );
   }
+  const u = 3.8;
   return svg(
     <>
-      <rect x={6} y={16} width={26} height={8} rx={1} />
-      <rect x={32} y={13} width={16} height={14} rx={2} />
-      <rect x={44} y={17} width={14} height={6} rx={1} stroke={ACC} />
-      <path d="M34 7 h14 M44 4 l4 3 -4 3" stroke={ACC} />
+      <Place x={66} y={0}>
+        <UJoint u={u} rNeck={9} outer="slip" ink={ICON_INK} />
+      </Place>
+      <Tube x0={66 + 2.9 * u} x1={TW + 4} r={9} wall={2} ink={ICON_INK} weight={false} />
+      <rect x={6} y={-3.4} width={22} height={6.8} fill="none" stroke-width={0.8} stroke-dasharray={HID_ICON} />
+      {arrow(18, 52, -20)}
     </>,
   );
 }
@@ -260,129 +328,204 @@ const FINISH_SWATCH: Record<string, string> = {
 export const finishSwatch = (f: string) => FINISH_SWATCH[f] ?? '#222';
 
 /**
- * How to measure, drawn like a workshop manual figure: faint body side, the driveline in section, the shaft being
- * measured, flange faces A and B in the accent colour and a CAD-style dimension line between them.
- * Rear shaft: gearbox output flange (A) to rear diff input flange (B). Front shaft: transfer case front output (A)
- * to front diff input flange (B). Labels stay large enough to read at phone width.
+ * How to measure: a live engineering print of the shaft being configured, drawn to scale where it fits.
+ * A = overall length between the two reference points (flange faces on bolted ends, the U-joint cross centre on
+ * slip and open yokes). B and C = from the front reference to each center bearing centre, then bearing to bearing.
  */
-const BODY =
-  'M52 206 C45 197 44 186 50 178 L66 166 C100 156 152 150 214 146 L262 117 C281 105 301 100 327 100 L405 100 ' +
-  'C431 100 449 108 467 122 L495 142 C531 144 566 148 586 154 C597 159 601 173 599 190 L597 206 L534 206 ' +
-  'A34 34 0 0 0 466 206 L184 206 A34 34 0 0 0 116 206 Z';
-const GROUND = 235;
+type EndDraw = { kind: 'u'; outer: OuterYoke; f: number } | { kind: 'cv' } | { kind: 'flex' };
+const SERIES_F: Partial<Record<JointType, number>> = { ujoint_1310: 0.89, ujoint_1330: 0.95, ujoint_1350: 1, ujoint_1410: 1.12, ujoint_1480: 1.2, double_cardan: 1.05 };
 
-function Dimension({ x1, x2, y, label }: { x1: number; x2: number; y: number; label: string }) {
-  const mid = (x1 + x2) / 2;
-  const w = label.length * 8.6 + 22;
-  return (
-    <g>
-      <path d={`M${x1} ${y} H${x2}`} stroke={ACC} stroke-width="1.6" />
-      <path d={`M${x1} ${y} l10 -4.5 v9 z M${x2} ${y} l-10 -4.5 v9 z`} fill={ACC} stroke="none" />
-      <rect x={mid - w / 2} y={y - 27} width={w} height="20" rx="2" fill="#0b0b0c" stroke={ACC} stroke-opacity="0.55" />
-      <text x={mid} y={y - 12.5} fill={ACC} stroke="none" font-size="13" font-weight="700" text-anchor="middle" letter-spacing="0.04em">
-        {label}
-      </text>
-    </g>
-  );
+function endDraw(joint: JointType, end: EndType, flange?: string): EndDraw {
+  if (joint === 'cv') return { kind: 'cv' };
+  if (joint === 'flex_disc') return { kind: 'flex' };
+  const outer: OuterYoke = end === 'slip_yoke' ? 'slip' : end === 'weld_yoke' ? 'open' : flange === 'round_6' ? 'flange6' : 'flange';
+  return { kind: 'u', outer, f: SERIES_F[joint] ?? 1 };
+}
+const geomOf = (e: EndDraw, u: number) => (e.kind === 'cv' ? cvGeometry(u) : e.kind === 'flex' ? flexGeometry(u) : ujointGeometry(e.outer, u * e.f));
+export const refLabel = (joint: JointType, end: EndType) => {
+  const e = endDraw(joint, end);
+  return e.kind === 'u' && (e.outer === 'slip' || e.outer === 'open') ? 'centre of the U-joint cross' : 'flange face';
+};
+
+function EndPart({ e, u, rNeck, ink }: { e: EndDraw; u: number; rNeck: number; ink: Ink }) {
+  if (e.kind === 'cv') return <CvJoint u={u} ink={ink} />;
+  if (e.kind === 'flex') return <FlexDisc u={u} rNeck={rNeck} ink={ink} />;
+  return <UJoint u={u * e.f} rNeck={rNeck} outer={e.outer} ink={ink} />;
 }
 
-function FaceMark({ x, top, bottom, tag, dim }: { x: number; top: number; bottom: number; tag: string; dim: number }) {
-  return (
-    <g>
-      {/* extension line up to the dimension, flange face highlighted */}
-      <path d={`M${x} ${top - 4} V${dim - 6}`} stroke={ACC} stroke-width="1" stroke-dasharray="3 3" />
-      <path d={`M${x} ${top} V${bottom}`} stroke={ACC} stroke-width="3" stroke-linecap="butt" />
-      <circle cx={x} cy={bottom + 15} r="10" fill={ACC} stroke="none" />
-      <text x={x} y={bottom + 19.5} fill="#0b0b0c" stroke="none" font-size="12.5" font-weight="800" text-anchor="middle">
-        {tag}
-      </text>
-    </g>
-  );
-}
+const DETAIL_H = 168;
 
-function Frame({ label, children }: { label: string; children: ComponentChildren }) {
+export function MeasureDiagram({ n }: { n: NormalizedShaft; position?: Position }) {
+  const W = 1000;
+  const L = Math.max(200, n.lengthMm);
+  const front = endDraw(n.frontJoint, n.frontEnd, n.frontFitting?.flange);
+  const rear = endDraw(n.rearJoint, n.rearEnd, n.rearFitting?.flange);
+  // how far each end reaches outward past its reference point, in u, so nothing runs off the sheet
+  const outward = (e: EndDraw) => (e.kind === 'cv' ? 0.2 : e.kind === 'flex' ? 0.8 : e.outer === 'slip' ? 7.1 * e.f : e.outer === 'open' ? 2.8 * e.f : 0.3 * e.f);
+  let u = 10;
+  let X0 = 60;
+  let X1 = W - 60;
+  let s = 1;
+  for (let k = 0; k < 3; k++) {
+    X0 = 40 + outward(front) * u;
+    X1 = W - 40 - outward(rear) * u;
+    s = (X1 - X0) / L;
+    u = Math.max(6, Math.min(15 * s * 1.5, 12.5));
+  }
+  const ink = inkFor(u * 1.1);
+  const rt = (n.odMm / 30) * u;
+  const wall = ((n.material === 'carbon' ? 3 : n.wallMm) / 15) * u;
+  const gf = geomOf(front, u);
+  const gr = geomOf(rear, u);
+  const xf = X0 - gf.face;
+  const xr = X1 + gr.face;
+  const supports = (n.sectionsMm ?? [L]).length - 1;
+  const xs: number[] = [];
+  let acc = 0;
+  for (let i = 0; i < supports; i++) {
+    acc += n.sectionsMm[i]!;
+    xs.push(X0 + acc * s);
+  }
+  const ext = Math.max(gf.extent, gr.extent, supports ? 4.6 * u : 0, rt) + 6;
+  const top = 34 + (supports ? 40 : 0);
+  const axis = top + ext;
+  const dimA = axis + ext + 30;
+  const H = dimA + 52;
+  const tubes: [number, number][] = [];
+  for (let i = 0; i <= supports; i++) {
+    const a = i === 0 ? xf + gf.tube : xs[i - 1]! + 6.5 * u;
+    const b = i === supports ? xr - gr.tube : xs[i]! - 6.9 * u;
+    if (b > a + 4) tubes.push([a, b]);
+  }
+  const rear0 = n.position === 'front';
+  const leftLabel = rear0 ? 'FRONT DIFF' : 'GEARBOX';
+  const rightLabel = rear0 ? 'TRANSFER CASE' : 'REAR DIFF';
+  const support2 = (i: number) => (i === 0 ? n.centerSupport : (n.centerSupport2 ?? n.centerSupport)) ?? 'oem_rubber';
+  const fmtMm = (v: number) => `${Math.round(v).toLocaleString('en-GB')} mm`;
+  const label = `Engineering drawing of your ${supports + 1}-piece shaft. A, overall length ${fmtMm(L)}, from the front ${refLabel(n.frontJoint, n.frontEnd)} to the rear ${refLabel(n.rearJoint, n.rearEnd)}.${supports ? ` B, front reference to the center bearing centre, ${fmtMm(n.sectionsMm[0]!)}.` : ''}`;
   return (
-    <svg viewBox="0 90 640 178" class="h-auto w-full" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label={label}>
-      {/* ground with hatching, car on its wheels */}
-      <path d={`M24 ${GROUND} H616`} stroke-opacity="0.5" stroke-width="1.2" />
-      <path d={Array.from({ length: 30 }, (_, i) => `M${30 + i * 20} ${GROUND + 1} l-8 9`).join(' ')} stroke-opacity="0.22" stroke-width="1" />
-      <path d={BODY} stroke-opacity="0.28" stroke-width="1.3" />
-      <path d="M266 118 L300 146 M404 101 L398 146 M262 146 H495" stroke-opacity="0.14" stroke-width="1" />
-      {[150, 500].map((cx) => (
-        <g>
-          <circle cx={cx} cy="206" r="29" stroke-opacity="0.45" stroke-width="1.3" />
-          <circle cx={cx} cy="206" r="17" stroke-opacity="0.2" />
-          <circle cx={cx} cy="206" r="3" fill="currentColor" fill-opacity="0.35" stroke="none" />
-        </g>
-      ))}
-      {children}
-      <text x="28" y="258" fill="currentColor" fill-opacity="0.55" stroke="none" font-size="11.5" letter-spacing="0.06em">
-        ON ITS WHEELS · RIDE HEIGHT
+    <svg viewBox={`0 0 ${W} ${H + DETAIL_H + 52}`} class="h-auto w-full" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label={label}>
+      <GridBg w={W} h={H} step={25} />
+      <g transform={`translate(0 ${axis})`}>
+        <CentreLine x0={18} x1={W - 18} ink={ink} />
+        {tubes.map(([a, b]) => (
+          <Tube x0={a} x1={b} r={rt} wall={wall} ink={ink} />
+        ))}
+        {xs.map((x, i) => (
+          <g>
+            <Swage x0={x - 6.9 * u} x1={x - 5.6 * u} r0={rt} r1={1.25 * u} ink={ink} />
+            <rect x={x - 5.6 * u} y={-1.05 * u} width={4.6 * u} height={2.1 * u} fill={SOLID} stroke-width={ink.w} />
+            <Boot x0={x - 5.2 * u} x1={x - 1.6 * u} r0={1.8 * u} r1={1.32 * u} folds={4} ink={ink} />
+            <Place x={x} y={0}>
+              <CenterSupportSide u={u} kind={support2(i)} ink={ink} />
+            </Place>
+            <Place x={x + 3.6 * u} y={0}>
+              <UJoint u={u * (SERIES_F[n.centerJoint] ?? 1)} rNeck={rt} outer="stub" ink={ink} />
+            </Place>
+          </g>
+        ))}
+        <Place x={xf} y={0}>
+          <EndPart e={front} u={u} rNeck={rt} ink={ink} />
+        </Place>
+        <Place x={xr} y={0} mirror>
+          <EndPart e={rear} u={u} rNeck={rt} ink={ink} />
+        </Place>
+        {/* reference faces */}
+        {[X0, X1].map((x) => (
+          <path d={`M${x} ${-ext + 2} V${ext - 2}`} stroke={ACC} stroke-width={1.6} stroke-dasharray="2 3" />
+        ))}
+      </g>
+      <Dim x0={X0} x1={X1} y={dimA} from0={axis + gf.extent} from1={axis + gr.extent} tag="A" value={fmtMm(L)} size={15} />
+      {supports > 0 && <Dim x0={X0} x1={xs[0]!} y={top - 16} from0={axis - gf.extent} from1={axis - 4.6 * u} tag="B" value={fmtMm(n.sectionsMm[0]!)} size={15} />}
+      {supports > 1 && <Dim x0={xs[0]!} x1={xs[1]!} y={top - 16} from0={axis - 4.6 * u} from1={axis - 4.6 * u} tag="C" value={fmtMm(n.sectionsMm[1]!)} size={15} />}
+      <text x={18} y={H - 12} fill="currentColor" fill-opacity="0.6" stroke="none" font-size="14" letter-spacing="0.12em">
+        FRONT · {leftLabel}
       </text>
+      <text x={W - 18} y={H - 12} fill="currentColor" fill-opacity="0.6" stroke="none" font-size="14" letter-spacing="0.12em" text-anchor="end">
+        REAR · {rightLabel}
+      </text>
+      {/* detail views, enlarged: front end, center bearing, rear end */}
+      <g transform={`translate(0 ${H + 8})`}>
+        {(() => {
+          const panels: { key: string; title: string; note: string }[] = [
+            { key: 'front', title: 'DETAIL · FRONT END', note: `A starts at the ${refLabel(n.frontJoint, n.frontEnd)}` },
+            ...(supports ? [{ key: 'center', title: 'DETAIL · CENTER BEARING', note: 'B ends at the bearing centre' }] : []),
+            { key: 'rear', title: 'DETAIL · REAR END', note: `A ends at the ${refLabel(n.rearJoint, n.rearEnd)}` },
+          ];
+          const gap = 14;
+          const pw = (W - 36 - gap * (panels.length - 1)) / panels.length;
+          const ph = DETAIL_H;
+          const du = Math.min(16, pw / 21);
+          const dink = inkFor(du * 1.1);
+          const drt = (n.odMm / 30) * du;
+          const dwall = ((n.material === 'carbon' ? 3 : n.wallMm) / 15) * du;
+          return panels.map((pnl, i) => {
+            const x0 = 18 + i * (pw + gap);
+            const cy = 34 + ph / 2 - 4;
+            const clip = `clip-detail-${pnl.key}`;
+            let body: preact.JSX.Element;
+            let refX = 0;
+            if (pnl.key === 'center') {
+              const cx = pw / 2;
+              refX = cx;
+              const sk = support2(0);
+              body = (
+                <g>
+                  <CentreLine x0={8} x1={pw - 8} ink={dink} />
+                  <Tube x0={-40} x1={cx - 6.9 * du} r={drt} wall={dwall} ink={dink} weight={false} />
+                  <Swage x0={cx - 6.9 * du} x1={cx - 5.6 * du} r0={drt} r1={1.25 * du} ink={dink} />
+                  <rect x={cx - 5.6 * du} y={-1.05 * du} width={4.6 * du} height={2.1 * du} fill={SOLID} stroke-width={dink.w} />
+                  <Boot x0={cx - 5.2 * du} x1={cx - 1.6 * du} r0={1.8 * du} r1={1.32 * du} folds={4} ink={dink} />
+                  <Tube x0={cx + 6.5 * du} x1={pw + 40} r={drt} wall={dwall} ink={dink} weight={false} />
+                  <Place x={cx} y={0}>
+                    <CenterSupportSide u={du} kind={sk} ink={dink} />
+                  </Place>
+                  <Place x={cx + 3.6 * du} y={0}>
+                    <UJoint u={du * (SERIES_F[n.centerJoint] ?? 1)} rNeck={drt} outer="stub" ink={dink} />
+                  </Place>
+                </g>
+              );
+            } else {
+              const e = pnl.key === 'front' ? front : rear;
+              const g = geomOf(e, du);
+              const mirror = pnl.key === 'rear';
+              const px = mirror ? pw - 64 + g.face : 64 - g.face;
+              refX = mirror ? px - g.face : px + g.face;
+              body = (
+                <g>
+                  <CentreLine x0={8} x1={pw - 8} ink={dink} />
+                  {mirror ? <Tube x0={-40} x1={px - g.tube} r={drt} wall={dwall} ink={dink} weight={false} /> : <Tube x0={px + g.tube} x1={pw + 40} r={drt} wall={dwall} ink={dink} weight={false} />}
+                  <Place x={px} y={0} mirror={mirror}>
+                    <EndPart e={e} u={du} rNeck={drt} ink={dink} />
+                  </Place>
+                </g>
+              );
+            }
+            return (
+              <g transform={`translate(${x0} 0)`}>
+                <defs>
+                  <clipPath id={clip}>
+                    <rect x={0} y={0} width={pw} height={ph + 34} />
+                  </clipPath>
+                </defs>
+                <rect x={0} y={0} width={pw} height={ph + 34} rx={3} fill="#0b0b0c" stroke="currentColor" stroke-opacity={0.18} />
+                <text x={12} y={20} fill="currentColor" fill-opacity="0.7" stroke="none" font-size="12.5" letter-spacing="0.12em">
+                  {pnl.title}
+                </text>
+                <g clip-path={`url(#${clip})`}>
+                  <g transform={`translate(0 ${cy})`}>
+                    {body}
+                    <path d={`M${refX} ${-ph / 2 + 10} V${ph / 2 - 6}`} stroke={ACC} stroke-width={1.6} stroke-dasharray="2 3" />
+                  </g>
+                </g>
+                <text x={pnl.key === 'rear' ? pw - 12 : 12} y={ph + 26} fill={ACC} stroke="none" font-size="12.5" font-weight="700" text-anchor={pnl.key === 'rear' ? 'end' : 'start'}>
+                  {pnl.note}
+                </text>
+              </g>
+            );
+          });
+        })()}
+      </g>
     </svg>
-  );
-}
-
-const PART = { fill: '#1a1b1f', stroke: 'currentColor', 'stroke-opacity': 0.7, 'stroke-width': 1.2 } as const;
-
-function Yoke({ x, dir }: { x: number; dir: 1 | -1 }) {
-  // small U-joint/yoke silhouette on a shaft end, dir = side the tube continues to
-  return <path d={`M${x} 181 h${8 * dir} q${6 * dir} 0 ${6 * dir} 5 v8 q0 5 ${-6 * dir} 5 h${-8 * dir} z`} {...PART} />;
-}
-
-export function MeasureDiagram({ position = 'rear' }: { position?: Position }) {
-  if (position === 'front') return <FrontMeasureDiagram />;
-  return (
-    <Frame label="Workshop figure: the car stands on its wheels at ride height. Measure the overall length from the gearbox output flange face, A, to the rear differential input flange face, B.">
-      {/* engine and gearbox */}
-      <path d="M78 160 h82 v38 h-82 z" {...PART} stroke-opacity="0.35" fill="#141518" />
-      <path d="M160 166 h44 l52 9 v22 l-52 6 h-44 z" {...PART} />
-      <path d="M256 172 h6 v28 h-6 z" {...PART} />
-      {/* driveshaft: tube, joints, center bearing */}
-      <Yoke x={268} dir={1} />
-      <path d="M282 185 H446 v10 H282 z" fill="#232428" stroke="currentColor" stroke-opacity="0.85" stroke-width="1.2" />
-      <path d="M284 187.6 H444" stroke="currentColor" stroke-opacity="0.28" stroke-width="1" />
-      <path d="M356 178 h12 v24 h-12 z M350 202 h24" {...PART} />
-      <Yoke x={452} dir={-1} />
-      {/* rear diff */}
-      <path d="M458 176 h10 v28 h-10 z" {...PART} />
-      <path d="M468 182 h12 a22 22 0 1 1 0 20 h-12 z" {...PART} />
-      <circle cx="500" cy="192" r="22" {...PART} />
-      <text x="208" y="160" fill="currentColor" fill-opacity="0.55" stroke="none" font-size="10.5" text-anchor="middle" letter-spacing="0.08em">GEARBOX</text>
-      <text x="500" y="164" fill="currentColor" fill-opacity="0.55" stroke="none" font-size="10.5" text-anchor="middle" letter-spacing="0.08em">REAR DIFF</text>
-      <FaceMark x={262} top={168} bottom={204} tag="A" dim={134} />
-      <FaceMark x={458} top={172} bottom={208} tag="B" dim={134} />
-      <Dimension x1={262} x2={458} y={134} label="OVERALL LENGTH" />
-    </Frame>
-  );
-}
-
-function FrontMeasureDiagram() {
-  const LABEL = { fill: 'currentColor', 'fill-opacity': 0.55, stroke: 'none', 'font-size': 10.5, 'letter-spacing': '0.08em' } as const;
-  return (
-    <Frame label="Workshop figure: the car stands on its wheels at ride height. Front shaft: measure from the transfer case front output flange face, A, to the front differential input flange face, B.">
-      {/* engine and gearbox as ghosts above the front shaft, transfer case solid */}
-      <path d="M74 146 h92 v30 h-92 z" stroke="currentColor" stroke-opacity="0.2" stroke-dasharray="4 4" />
-      <path d="M166 150 h46 l48 7 v16 l-48 5 h-46 z" stroke="currentColor" stroke-opacity="0.22" stroke-dasharray="4 4" />
-      <path d="M262 168 h38 v38 h-38 z" {...PART} />
-      {/* rear shaft for context, faint */}
-      <path d="M302 190 H470" stroke="currentColor" stroke-opacity="0.16" stroke-width="7" stroke-linecap="butt" />
-      {/* front diff, front shaft and its joints */}
-      <circle cx="152" cy="200" r="18" {...PART} />
-      <path d="M170 189 h6 v22 h-6 z" {...PART} />
-      <Yoke x={182} dir={1} />
-      <path d="M196 195 H240 v9 H196 z" fill="#232428" stroke="currentColor" stroke-opacity="0.85" stroke-width="1.2" />
-      <path d="M198 197.4 H238" stroke="currentColor" stroke-opacity="0.28" stroke-width="1" />
-      <Yoke x={254} dir={-1} />
-      <path d="M256 189 h6 v22 h-6 z" {...PART} />
-      {/* part labels with leaders */}
-      <text x="96" y="140" text-anchor="middle" {...LABEL}>FRONT DIFF</text>
-      <path d="M110 144 L144 184" stroke="currentColor" stroke-opacity="0.35" stroke-width="1" />
-      <text x="330" y="160" text-anchor="start" {...LABEL}>TRANSFER CASE</text>
-      <path d="M328 157 L302 170" stroke="currentColor" stroke-opacity="0.35" stroke-width="1" />
-      <FaceMark x={256} top={186} bottom={214} tag="A" dim={128} />
-      <FaceMark x={176} top={186} bottom={214} tag="B" dim={128} />
-      <Dimension x1={176} x2={256} y={128} label="LENGTH" />
-    </Frame>
   );
 }

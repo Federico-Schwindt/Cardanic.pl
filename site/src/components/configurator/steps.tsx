@@ -39,7 +39,7 @@ import {
   type SupportType,
 } from '@cardanic/shared';
 import { CardGrid, Delta, Disclosure, Group, IssueList, LinkButton, NumberInput, OptionCard, Segmented, SliderField, Toggle, type FixContext } from './controls.tsx';
-import { ConstructionIcon, EndIcon, FlangeIcon, JointIcon, MeasureDiagram, SlipIcon, SupportIcon, finishSwatch, materialSwatch } from './diagrams.tsx';
+import { ConstructionIcon, EndIcon, FlangeIcon, JointIcon, MeasureDiagram, SlipIcon, SupportIcon, finishSwatch, materialSwatch, refLabel } from './diagrams.tsx';
 import { PRESETS, splitValues, type ProductOpt, type VehicleOpt } from './state.ts';
 import { VehiclePicker, type PickResult } from './VehiclePicker.tsx';
 import { revealEl } from './scroll.ts';
@@ -406,29 +406,39 @@ export function MeasureStep({ cfg, n, set, setQuiet, delta, issues, fix, hwClear
           ]}
         />
         <FieldIssues issues={issues} at="length" fix={fix} />
-        <figure class="overflow-hidden rounded-[2px] border border-line bg-ink-2 text-bone/85">
-          <div class="px-3 pt-4 sm:px-5">
-            <MeasureDiagram position={n.position} />
+        <figure class="overflow-hidden rounded-[2px] border border-line bg-[#0f1012] text-bone/85">
+          <div class="px-2 pt-3 sm:px-4">
+            <MeasureDiagram n={n} />
           </div>
-          <figcaption class="grid gap-3 border-t border-line p-4 text-[0.82rem] leading-relaxed text-mute sm:grid-cols-2 sm:p-5">
-            <p class="flex gap-3">
-              <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-signal text-[0.7rem] font-extrabold text-ink" aria-hidden="true">A</span>
-              <span>
-                <span class="font-semibold text-bone">{front ? 'Transfer case flange face' : 'Gearbox flange face'}</span>
-                <br />
-                {front ? 'The front output of the transfer case.' : 'Or the slip yoke seat, with the yoke pushed fully home.'}
-              </span>
-            </p>
-            <p class="flex gap-3">
-              <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-signal text-[0.7rem] font-extrabold text-ink" aria-hidden="true">B</span>
-              <span>
-                <span class="font-semibold text-bone">{front ? 'Front diff flange face' : 'Rear diff flange face'}</span>
-                <br />
-                The input flange where the shaft bolts on.
-              </span>
-            </p>
-            <p class="sm:col-span-2">
-              Measure with the car on its wheels at ride height, not on a lift, and type the figure in millimetres. Over 2200 mm needs a three-piece.
+          <figcaption class="grid gap-3 border-t border-line p-4 text-[0.82rem] leading-relaxed text-mute sm:p-5">
+            {(() => {
+              const tag = (t: string) => (
+                <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-signal text-[0.7rem] font-extrabold text-ink" aria-hidden="true">
+                  {t}
+                </span>
+              );
+              const rows = [
+                ['A', 'Overall length', `From the front ${refLabel(n.frontJoint, n.frontEnd)} to the rear ${refLabel(n.rearJoint, n.rearEnd)}.`],
+                ...(n.sectionsMm.length > 1 ? [['B', 'Front section', 'From the front reference to the centre of the center bearing.']] : []),
+                ...(n.sectionsMm.length > 2 ? [['C', 'Middle section', 'From the first center bearing centre to the second.']] : []),
+              ];
+              return (
+                <div class={`grid gap-3 ${rows.length > 1 ? 'sm:grid-cols-2' : ''}`}>
+                  {rows.map(([t, h, d]) => (
+                    <p class="flex gap-3">
+                      {tag(t!)}
+                      <span>
+                        <span class="font-semibold text-bone">{h}</span>
+                        <br />
+                        {d}
+                      </span>
+                    </p>
+                  ))}
+                </div>
+              );
+            })()}
+            <p>
+              {front ? 'Front shaft: transfer case to front diff. ' : ''}Measure with the car on its wheels at ride height, not on a lift, slip yokes pushed fully home. Type the figure in millimetres; over 2200 mm needs a three-piece.
             </p>
           </figcaption>
         </figure>

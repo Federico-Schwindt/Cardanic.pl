@@ -129,7 +129,7 @@ if not IN_BLENDER:
         dc, w = p['dc'], p['w']
         ear, yin = sdfgen.fork_ears(X, Y, Z, p)
         body = sdfgen.loft(X, Y, Z, p['body'])
-        rc = p.get('crotch', yin * 1.0)
+        rc = p.get('crotch', yin * 1.1)
         carve = np.minimum(length2(length2(X, Y), Z) - rc, cyl(X, Y, Z, rc * 0.96, -w, w))
         body = smax(body, -carve, p.get('carve_k', 2.5))
         shape = smin(ear, body, p.get('k', 4.0))
@@ -222,6 +222,16 @@ if not IN_BLENDER:
                 a0, a1 = RING_GAP
                 self.add(type='ring', r_in=rc - 2.0, r_out=rc + 0.85, x0=top + 0.05, x1=top + 1.3, a0=a1, a1=a0 + 360,
                          mat=self.ret_mat, rot=rot, order='ZYX', loc=[xc, 0, 0], segs=56)
+                # the clip's ends turn in as lugs with tool holes (DIN 472 style), either side of the gap
+                ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+                for la0, la1 in ((a1, a1 + 10.0), (a0 - 10.0, a0)):
+                    self.add(type='ring', r_in=rc - 4.6, r_out=rc - 1.2, x0=top + 0.05, x1=top + 1.3, a0=la0, a1=la1,
+                             mat=self.ret_mat, rot=rot, order='ZYX', loc=[xc, 0, 0], segs=56)
+                    phi = math.radians((la0 + la1) / 2)
+                    oy, oz, ax = (rc - 3.0) * math.cos(phi), (rc - 3.0) * math.sin(phi), top + 0.675
+                    hole = [xc - oy, ax * ca - oz * sa, ax * sa + oz * ca]
+                    self.add(type='ring', r_in=0.0, r_out=0.8, x0=-0.75, x1=0.75, mat='seal', rot=rot, order='ZYX',
+                             loc=hole, segs=16)
                 # machined seat round the bore (the forging is spot-faced flat there)
                 self.add(type='ring', r_in=rc + 1.35, r_out=rc + g.get('spot', 0.11 * dc + 1.0) - 0.3, x0=w / 2 - 0.12,
                          x1=w / 2 + 0.08, mat='spot', rot=rot, order='ZYX', loc=[xc, 0, 0], segs=72)
@@ -676,7 +686,7 @@ def blender_part(part, shaftgen):
         n = tri_count(o.data)
         lite = part['name'].endswith('_lite')
         base = part['name'][:-5] if lite else part['name']
-        cap = int(BUDGET.get(spec.get('kind') or spec['name'].rsplit('_', 1)[0], 6000) * PART_SCALE.get(base, 1.0) * (0.45 if lite else 1.0))
+        cap = int(BUDGET.get(spec.get('kind') or spec['name'].rsplit('_', 1)[0], 6000) * PART_SCALE.get(base, 1.0) * (0.34 if lite else 1.0))
         if n > cap:
             # decimate, then copy the normals of the dense marching-cubes surface back onto the light mesh
             hi_res = bpy.data.objects.new(o.name + '_hi', o.data.copy())
