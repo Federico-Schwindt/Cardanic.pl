@@ -1,0 +1,4 @@
+You are preparing e-commerce product images for a premium automotive parts store (dark website).
+For EACH name listed in the file BATCH_FILE (one per line): open ./in/<name>.jpg and write ./out/<name>.png.
+Each output must be: the real product (driveshaft, center support, flange, joint, etc.) cut out with a fully transparent background (remove workbench, wall, floor, boxes, hands, tape measures, number plates), exact original geometry, colours, stickers and labels preserved (never redraw, invent or remove parts of the product), cleaned noise, slightly increased sharpness and contrast, neutral colour balance. Keep the original pixel resolution or higher. If several products appear (e.g. two shafts), keep all products and remove only the background. If the photo is a car or has no isolatable product, write the original image unchanged as PNG and note it.
+Work through the whole list without asking questions. When done, print one line per name: name, ok or note.

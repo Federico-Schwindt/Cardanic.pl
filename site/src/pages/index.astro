@@ -15,6 +15,6 @@ const poster = manifest.desktop.count > 0 && hasImage('hero/poster')
 
 <Base title="CARDANIC" overlayHeader>
   <link slot="head" rel="preload" as="image" type="image/avif" imagesrcset={poster.set} imagesizes="100vw" fetchpriority="high" />
-  <Hero />
+  <Hero products={products} vehicles={vehicles} />
   <Sections products={products} vehicles={vehicles} builds={builds} settings={settings} />
 </Base>

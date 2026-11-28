@@ -5,7 +5,10 @@ import Footer from '../components/Footer.astro';
 import CartDrawer from '../components/cart/CartDrawer.tsx';
 import { getCatalog } from '../lib/catalog.ts';
 import { API_URL } from '../lib/api.ts';
-import { asset } from '../lib/url.ts';
+import { asset, waLink } from '../lib/url.ts';
+import Icon from '../components/ui/Icon.astro';
+import { addonsFor, thumbOf } from '../lib/related.ts';
+import type { CartProduct } from '../components/cart/CartDrawer.tsx';
 
 interface Props {
   title: string;
@@ -13,10 +16,28 @@ interface Props {
   image?: string;
   overlayHeader?: boolean;
   bare?: boolean;
+  /** Prefilled text for the floating WhatsApp button (product pages pass SKU and OE). */
+  whatsapp?: string;
 }
-const { title, description = 'Custom and reinforced driveshafts for 1000HP+ builds and OEM+ fitment. Engineered and balanced in Poland, shipped worldwide.', image = 'img/hero/hero-fallback-1440.webp', overlayHeader = false, bare = false } = Astro.props;
-const { settings } = await getCatalog();
+const { title, description = 'Custom and reinforced driveshafts for 1000HP+ builds and OEM+ fitment. Engineered and balanced in Poland, shipped worldwide.', image = 'img/hero/hero-fallback-1440.webp', overlayHeader = false, bare = false, whatsapp } = Astro.props;
+const { settings, products } = await getCatalog();
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const path = Astro.url.pathname.replace(base, '') || '/';
+const showWa = !bare && !/^\/(checkout|admin)(\/|$)/.test(path);
+const waText = whatsapp ?? `Hi Cardanic, a question from the "${title === 'CARDANIC' ? 'Home' : title}" page: `;
+// Compact catalog for the cart drawer: lead times and grounded add-on suggestions.
+const cartCatalog: CartProduct[] = products.map((p) => ({
+  slug: p.slug,
+  name: p.name,
+  sku: p.sku,
+  category: p.category,
+  price: p.price_eur,
+  from: p.price_from,
+  image: thumbOf(p),
+  lead: p.lead_time_days,
+  fit: p.fitments,
+  addons: addonsFor(p, products).map((a) => a.slug),
+}));
 const fullTitle = title === 'CARDANIC' ? 'CARDANIC | High Performance Driveline' : `${title} | CARDANIC`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 ---
@@ -65,6 +86,36 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       <slot />
     </main>
     {!bare && <Footer />}
-    <CartDrawer client:only="preact" base={base} />
+    {
+      showWa && (
+        <a
+          href={waLink(waText)}
+          target="_blank"
+          rel="noopener"
+          data-wa-float
+          aria-label="Chat with Cardanic on WhatsApp"
+          title="Chat on WhatsApp"
+          class="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full border border-line bg-ink-3 text-white shadow-[0_12px_32px_-12px_rgba(0,0,0,0.8)] transition-[bottom,border-color,transform,opacity,visibility] duration-300 hover:border-line-strong active:scale-95 md:bottom-6 md:right-6 max-md:[[data-sticky-bar]_&]:bottom-[calc(5.25rem+env(safe-area-inset-bottom))] [[data-cart-open]_&]:hidden [[data-sheet-open]_&]:hidden [[data-hero-in]_&]:invisible [[data-hero-in]_&]:pointer-events-none [[data-hero-in]_&]:translate-y-2 [[data-hero-in]_&]:opacity-0"
+        >
+          <Icon name="whatsapp" size={26} />
+          <span class="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-signal ring-2 ring-ink-3" aria-hidden="true"></span>
+        </a>
+      )
+    }
+    {
+      showWa && (
+        <script is:inline>
+          // Pages with a hero (home): keep the floating button out of the way until the hero has scrolled out of view.
+          (() => {
+            const hero = document.querySelector('[data-hero]');
+            if (!hero || !('IntersectionObserver' in window)) return;
+            const root = document.documentElement;
+            root.setAttribute('data-hero-in', '');
+            new IntersectionObserver(([e]) => root.toggleAttribute('data-hero-in', e.isIntersecting)).observe(hero);
+          })();
+        </script>
+      )
+    }
+    <CartDrawer client:only="preact" base={base} catalog={cartCatalog} zones={settings.shipping_zones} waText={waText} />
   </body>
 </html>

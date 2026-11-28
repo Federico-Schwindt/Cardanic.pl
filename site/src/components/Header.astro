@@ -20,12 +20,16 @@ const nav = [
 const active = (h: string) => path.startsWith('/' + h);
 ---
 
-<div class="relative z-40 border-b border-line bg-ink-3/80">
-  <div class="wrap flex h-8 items-center justify-between gap-4 text-[0.72rem] text-mute">
-    <p class="truncate">
-      Concept store prepared for Cardanic. Orders and payments are simulated.
-    </p>
-    <a href={url('about#demo')} class="shrink-0 underline decoration-line-strong underline-offset-4 hover:text-bone">About this demo</a>
+<script is:inline>
+  try {
+    if (sessionStorage.getItem('cdn-demo-bar') === 'hidden') document.documentElement.setAttribute('data-demo-hidden', '');
+  } catch {}
+</script>
+<div class="relative z-40 border-b border-line bg-ink-3/80 [[data-demo-hidden]_&]:hidden" data-demo-bar>
+  <div class="wrap flex h-[27px] items-center gap-3 text-[0.7rem] leading-none text-mute">
+    <p class="min-w-0 flex-1 truncate">Concept store for Cardanic. Orders and payments are simulated.</p>
+    <a href={url('about#demo')} class="shrink-0 underline decoration-line-strong underline-offset-4 hover:text-bone">About</a>
+    <button type="button" class="-mr-2 inline-flex h-[27px] w-7 shrink-0 items-center justify-center text-dim hover:text-bone" data-demo-close aria-label="Hide demo notice"><Icon name="x" size={13} /></button>
   </div>
 </div>
 
@@ -33,7 +37,7 @@ const active = (h: string) => path.startsWith('/' + h);
   data-header
   class:list={[
     'z-40 w-full transition-[background-color,border-color] duration-300',
-    overlay ? 'absolute top-8 border-b border-transparent' : 'sticky top-0 border-b border-line bg-ink/85 backdrop-blur-md',
+    overlay ? 'absolute top-7 border-b border-transparent [[data-demo-hidden]_&]:top-0' : 'sticky top-0 border-b border-line bg-ink/85 backdrop-blur-md',
   ]}
 >
   <div class="wrap flex h-16 items-center justify-between gap-6 md:h-[72px]">
@@ -92,6 +96,12 @@ const active = (h: string) => path.startsWith('/' + h);
     menu?.classList.replace('flex', 'hidden');
     document.documentElement.style.overflow = '';
   });
+  document.querySelector('[data-demo-close]')?.addEventListener('click', () => {
+    document.documentElement.setAttribute('data-demo-hidden', '');
+    try {
+      sessionStorage.setItem('cdn-demo-bar', 'hidden');
+    } catch {}
+  });
   // Overlay header gains a solid backdrop once the hero has scrolled past.
   const header = document.querySelector<HTMLElement>('[data-header].absolute');
   const sentinel = document.querySelector('[data-header-sentinel]');
@@ -101,7 +111,7 @@ const active = (h: string) => path.startsWith('/' + h);
       header.classList.toggle('fixed', solid);
       header.classList.toggle('top-0', solid);
       header.classList.toggle('absolute', !solid);
-      header.classList.toggle('top-8', !solid);
+      header.classList.toggle('top-7', !solid);
       header.classList.toggle('bg-ink/85', solid);
       header.classList.toggle('backdrop-blur-md', solid);
       header.classList.toggle('border-line', solid);

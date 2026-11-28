@@ -1,64 +1,139 @@
 ---
+/** Home hero v3: scroll-scrubbed Blender film behind a first screen that already sells (H1 + vehicle finder),
+ *  plain chapter captions, and one glass readout bar with the rated figures and chapter progress. */
+import type { Product } from '@cardanic/shared';
+import type { Vehicle } from '../../lib/catalog.ts';
 import manifest from '../../../public/hero/manifest.json';
 import Picture from '../ui/Picture.astro';
+import VehicleFinder from './VehicleFinder.tsx';
 import { url } from '../../lib/url.ts';
 import { hasImage } from '../../lib/images.ts';
 
+interface Props {
+  products: Product[];
+  vehicles: Vehicle[];
+}
+const { products, vehicles } = Astro.props;
 const scrub = manifest.desktop.count > 0;
 const poster = scrub && hasImage('hero/poster') ? 'hero/poster' : 'hero/hero-fallback';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+const counts: Record<string, number> = {};
+for (const p of products) {
+  const makes = new Set<string>();
+  for (const f of p.fitments) {
+    counts[f] = (counts[f] ?? 0) + 1;
+    const m = vehicles.find((v) => v.slug === f)?.make;
+    if (m) makes.add(m);
+  }
+  for (const m of makes) counts[`make:${m}`] = (counts[`make:${m}`] ?? 0) + 1;
+}
+const chips = [
+  ['bmw-m3-g80', 'M3 G80'],
+  ['bmw-m240i-g42', 'M240i G42'],
+  ['audi-rs3-8y', 'RS3 8Y'],
+  ['vw-golf-7r', 'Golf 7R'],
+  ['nissan-gtr-r35', 'GT-R R35'],
+  ['toyota-supra-a90', 'Supra A90'],
+]
+  .filter(([s]) => vehicles.some((v) => v.slug === s))
+  .map(([slug, label]) => ({ slug: slug!, label: label! }));
+const readout = [
+  ['1000HP+', 'Power rating'],
+  ['2000 Nm+', 'Heavy duty torque'],
+  ['Balanced', 'Every assembly'],
+  ['OEM+', 'Bolt-in fitment'],
+];
+const chapters = ['The car', 'The driveline', 'The shaft'];
 ---
 
-<section data-hero data-scrub={scrub ? 'true' : 'false'} data-manifest={JSON.stringify(manifest)} data-base={base} class:list={['relative', scrub ? 'hero-scrub' : '']}>
-  <div class="sticky top-0 h-[100dvh] min-h-[560px] overflow-hidden bg-ink">
+<section data-hero data-scrub={scrub ? 'true' : 'false'} data-manifest={JSON.stringify(manifest)} data-base={base} class:list={['relative', scrub ? 'hero-scrub' : '']} style="--p:0">
+  <div class="sticky top-0 h-[100svh] min-h-[640px] overflow-hidden bg-ink">
     <Picture
       src={poster}
-      alt="Black BMW M3 Competition in a dark studio, lit from below in Cardanic orange"
+      alt="Black BMW M3 Competition in a dark studio; an x-ray scan reveals the Cardanic driveshaft"
       sizes="100vw"
       priority
       class="absolute inset-0"
-      imgClass={`h-full w-full object-cover ${scrub ? 'object-[50%_42%] max-md:scale-[1.35]' : 'object-[60%_50%] opacity-70'}`}
+      imgClass={`h-full w-full object-cover ${scrub ? 'object-[50%_42%] max-md:scale-[1.35] md:translate-x-[10%]' : 'object-[60%_50%] opacity-50'}`}
     />
-    <canvas data-hero-canvas class="absolute inset-0 h-full w-full opacity-0 transition-opacity duration-500" aria-hidden="true"></canvas>
-    <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(11,11,12,0.88)_0%,rgba(11,11,12,0.35)_42%,rgba(11,11,12,0)_70%)] max-md:bg-[linear-gradient(0deg,rgba(11,11,12,0.95)_8%,rgba(11,11,12,0.2)_55%,rgba(11,11,12,0.55)_100%)]"></div>
+    <canvas data-hero-canvas class="absolute inset-0 h-full w-full opacity-0 transition-opacity duration-700" aria-hidden="true"></canvas>
+
+    <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(11,11,12,0.92)_0%,rgba(11,11,12,0.55)_34%,transparent_62%)] max-md:bg-[linear-gradient(0deg,rgba(11,11,12,0.97)_30%,rgba(11,11,12,0.35)_62%,rgba(11,11,12,0.55)_100%)]"></div>
     <div class="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-ink to-transparent"></div>
 
-    <div class="wrap relative flex h-full flex-col justify-end pb-14 md:justify-center md:pb-0">
-      <div data-step data-in="0" data-out="0.22" class="max-w-[640px] pt-24">
-        <h1 class="display text-[clamp(3rem,8.4vw,7.5rem)]">
-          1000HP+<br /><span class="text-signal">/</span> OEM+
+    <div class="wrap relative flex h-full flex-col justify-end pb-8 pt-24 md:justify-center md:pb-28">
+      <div data-step data-in="0" data-out="0.2" class="max-w-[620px]">
+        <p class="eyebrow hud-in flex items-center gap-3"><span class="inline-block h-px w-8 bg-signal"></span>High performance driveline · Built in Poland</p>
+        <h1 class="display hud-in mt-5 text-[clamp(2.5rem,6vw,5.4rem)]" style="animation-delay:.06s">
+          Driveshafts built for <span class="whitespace-nowrap text-signal [font-stretch:125%] font-extrabold">1000HP+</span>
         </h1>
-        <p class="mt-6 max-w-[42ch] text-lg leading-relaxed text-mute md:text-xl">
-          Custom and reinforced driveshafts, engineered and balanced in Poland. Shipped worldwide.
+        <p class="hud-in mt-5 max-w-[44ch] text-mute max-md:hidden md:text-lg" style="animation-delay:.12s">
+          Custom and reinforced, dynamically balanced, bolt-in OEM+ fitment. Shipped from Poland to the EU and worldwide.
         </p>
-        <div class="pointer-events-auto mt-9 flex flex-wrap gap-3">
-          <a href="#finder" class="btn btn-primary">Find your shaft</a>
-          <a href={url('custom')} class="btn btn-ghost">Build custom</a>
+        <div class="hud-in pointer-events-auto mt-7" style="animation-delay:.18s">
+          <VehicleFinder client:load vehicles={vehicles} base={base} counts={counts} total={products.length} chips={chips} />
+          <a href={url('custom')} class="link-arrow mt-4 text-sm text-mute">Need a custom length? Build it to measure <span aria-hidden="true">→</span></a>
         </div>
       </div>
     </div>
 
     {
       scrub && (
-        <div class="wrap pointer-events-none absolute inset-0 flex flex-col justify-end pb-16 md:justify-center md:pb-0">
-          <div data-step data-in="0.5" data-out="0.76" class="max-w-[440px] opacity-0">
-            <p class="display-md text-[clamp(1.8rem,3.4vw,2.8rem)]">What carries the power.</p>
-            <p class="mt-4 text-mute">Two-piece, upgraded center support, rated for 1000HP+. The part that decides whether the power reaches the road.</p>
+        <div class="wrap pointer-events-none absolute inset-0 flex flex-col justify-end pb-28 md:pb-36">
+          <div data-step data-in="0.42" data-out="0.7" class="absolute bottom-28 max-w-[420px] border-l border-signal pl-6 opacity-0 [text-shadow:0_2px_24px_rgba(0,0,0,0.85)] md:bottom-36">
+            <p class="eyebrow text-signal">02 · The driveline</p>
+            <p class="display-md mt-3 text-[clamp(1.7rem,2.8vw,2.6rem)]">What carries the power.</p>
+            <p class="mt-3 text-mute">Two-piece, upgraded carrier bearing, rated for 1000HP+. The part that decides whether the power reaches the road.</p>
           </div>
-          <div data-step data-in="0.84" data-out="1.01" class="max-w-[440px] opacity-0">
-            <p class="display-md text-[clamp(1.8rem,3.4vw,2.8rem)]">Balanced before it ships.</p>
-            <p class="mt-4 text-mute">Every shaft is built to your car and dynamically balanced in our workshop.</p>
+          <div data-step data-in="0.8" data-out="1.01" class="absolute bottom-28 max-w-[420px] border-l border-signal pl-6 opacity-0 [text-shadow:0_2px_24px_rgba(0,0,0,0.85)] md:bottom-36">
+            <p class="eyebrow text-signal">03 · The shaft</p>
+            <p class="display-md mt-3 text-[clamp(1.7rem,2.8vw,2.6rem)]">Balanced before it ships.</p>
+            <p class="mt-3 text-mute">Built to your car and dynamically balanced as a complete assembly.</p>
           </div>
         </div>
       )
     }
+
+    <!-- readout bar: rated figures + chapter progress -->
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 hidden md:block">
+      <div class="wrap pb-6">
+        <div class="glass flex h-[68px] items-center">
+          {
+            readout.map(([v, k]) => (
+              <div class="flex h-full flex-col justify-center border-r border-white/10 px-6 last-of-type:border-r-0">
+                <p class="numeral text-[1.05rem]">{v}</p>
+                <p class="mt-1 text-[0.72rem] text-dim">{k}</p>
+              </div>
+            ))
+          }
+          {
+            scrub && (
+              <div class="ml-auto hidden h-full min-w-[320px] flex-col justify-center gap-2 border-l border-white/10 px-6 lg:flex">
+                <div class="flex justify-between">
+                  {chapters.map((c, i) => (
+                    <span class="mono text-[0.68rem] text-dim transition-colors" data-chapter={i}>
+                      0{i + 1} {c}
+                    </span>
+                  ))}
+                </div>
+                <span class="relative block h-px w-full bg-white/15">
+                  <span class="absolute inset-0 origin-left bg-signal" style="transform: scaleX(var(--p))" />
+                </span>
+              </div>
+            )
+          }
+        </div>
+      </div>
+    </div>
+    {scrub && <span aria-hidden="true" class="absolute inset-x-0 bottom-0 block h-[2px] origin-left bg-signal md:hidden" style="transform: scaleX(var(--p))"></span>}
   </div>
 </section>
 <div data-header-sentinel class="h-px"></div>
 
 <style>
   .hero-scrub {
-    height: 360vh;
+    height: 260vh;
   }
   @media (prefers-reduced-motion: reduce) {
     .hero-scrub {
@@ -84,6 +159,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     const canvas = root.querySelector<HTMLCanvasElement>('[data-hero-canvas]')!;
     const ctx = canvas.getContext('2d', { alpha: false })!;
     const steps = [...root.querySelectorAll<HTMLElement>('[data-step]')];
+    const marks = [...root.querySelectorAll<HTMLElement>('[data-chapter]')];
     const frames: (HTMLImageElement | undefined)[] = new Array(set.count);
     let current = -1;
     let wanted = 0;
@@ -95,42 +171,34 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       current = -1;
       draw();
     };
-
     const nearest = (i: number) => {
       for (let d = 0; d < set.count; d++) {
         if (frames[i - d]) return frames[i - d];
         if (frames[i + d]) return frames[i + d];
       }
     };
-
     function draw() {
       const img = nearest(wanted);
       if (!img || wanted === current) return;
       current = wanted;
       const cw = canvas.width;
       const ch = canvas.height;
-      const zoom = mobile ? 1.35 : 1;
-      const s = Math.max(cw / img.naturalWidth, ch / img.naturalHeight) * zoom;
+      const s = Math.max(cw / img.naturalWidth, ch / img.naturalHeight) * (mobile ? 1.35 : 1);
       const w = img.naturalWidth * s;
       const h = img.naturalHeight * s;
       ctx.fillStyle = '#0b0b0c';
       ctx.fillRect(0, 0, cw, ch);
-      ctx.drawImage(img, (cw - w) / 2, (ch - h) * 0.42, w, h);
+      ctx.drawImage(img, (cw - w) / 2 + (mobile ? 0 : cw * 0.1), (ch - h) * 0.42, w, h);
     }
-
     const load = (i: number) =>
       new Promise<void>((resolve) => {
         const img = new Image();
         img.decoding = 'async';
         img.src = `${dir}/f_${String(i + 1).padStart(4, '0')}.webp`;
-        img.onload = () => {
-          frames[i] = img;
-          resolve();
-        };
+        img.onload = () => ((frames[i] = img), resolve());
         img.onerror = () => resolve();
       });
 
-    // First frame, then keyframes every 8th, then fill the gaps: the scrub is usable almost immediately.
     await load(0);
     canvas.classList.remove('opacity-0');
     fit();
@@ -156,8 +224,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       scrub: 0.4,
       onUpdate: (st) => {
         const p = st.progress;
+        root.style.setProperty('--p', p.toFixed(4));
         wanted = Math.min(set.count - 1, Math.round(p * (set.count - 1)));
         requestAnimationFrame(draw);
+        marks.forEach((m, i) => m.classList.toggle('!text-bone', p >= [0, 0.42, 0.8][i]!));
         for (const el of steps) {
           const a = Number(el.dataset.in);
           const b = Number(el.dataset.out);

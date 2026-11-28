@@ -26,3 +26,17 @@ blender/uds/pipeline/__pycache__/
 site/dist/
 blender/renders/
 tools/review/*.log
+*.swp
+# raw image work (copies of Instagram photos and Codex outputs); the optimized results live in site/public/img
+tools/cutout/in/
+tools/cutout/out/
+tools/cutout/test/
+tools/cutout/sheet_partial.jpg
+tools/cutout/log*.txt
+tools/codex-img/in/
+tools/codex-img/out/
+tools/codex-img/jobs/log-*.txt
+tools/codex-img/log-*.txt
+tools/cfg-shots/
+tools/codex-img/.*/
+tools/cutout/.*/

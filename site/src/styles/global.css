@@ -52,23 +52,46 @@
     max-width: 100%;
     height: auto;
   }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 @layer components {
-  /* Expanded uppercase display type, the Cardanic voice. */
+  /* Display type v3: semi-expanded, sentence case, tight. Expanded caps are reserved for numerals. */
   .display {
-    font-stretch: 125%;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: -0.01em;
-    line-height: 0.95;
+    font-stretch: 112%;
+    font-weight: 640;
+    letter-spacing: -0.038em;
+    line-height: 0.94;
   }
   .display-md {
-    font-stretch: 118%;
-    font-weight: 750;
-    text-transform: uppercase;
-    letter-spacing: -0.005em;
-    line-height: 1;
+    font-stretch: 108%;
+    font-weight: 620;
+    letter-spacing: -0.03em;
+    line-height: 1.02;
+  }
+  /* Dyno-readout numerals: 1000HP+, 2000 Nm, rpm. */
+  .numeral {
+    font-stretch: 125%;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: 0.9;
+  }
+  .eyebrow {
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--color-mute);
   }
   .mono {
     font-family: var(--font-mono);
@@ -94,10 +117,9 @@
     height: 3rem;
     padding-inline: 1.4rem;
     border-radius: var(--radius-xs);
-    font-weight: 650;
-    font-size: 0.875rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-weight: 600;
+    font-size: 0.95rem;
+    letter-spacing: -0.005em;
     white-space: nowrap;
     transition:
       background-color 0.25s var(--ease-out-expo),
@@ -115,6 +137,8 @@
   .btn-primary {
     background: var(--color-signal);
     color: var(--color-ink);
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+    padding-right: 1.7rem;
   }
   .btn-primary:hover:not(:disabled) {
     background: var(--color-signal-hi);
@@ -126,6 +150,35 @@
   }
   .btn-ghost:hover:not(:disabled) {
     border-color: var(--color-bone);
+  }
+  .btn-dark {
+    background: var(--color-ink);
+    color: var(--color-bone);
+  }
+  .btn-dark:hover:not(:disabled) {
+    background: var(--color-ink-4);
+  }
+  .link-arrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: var(--color-bone);
+    transition: color 0.25s var(--ease-out-expo), gap 0.25s var(--ease-out-expo);
+  }
+  .link-arrow:hover {
+    color: var(--color-signal);
+    gap: 0.7rem;
+  }
+  /* Light "workshop label" surface: the one bright plane on the page. */
+  .surface-label {
+    background: var(--color-label);
+    color: #111214;
+  }
+  .surface-label .text-mute,
+  .surface-label .eyebrow {
+    color: #5d5d58;
   }
 
   .field {
@@ -251,4 +304,72 @@
   pointer-events: none;
   opacity: 0.035;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ---------- v2 shape language: machined chamfers, glass accents, outlined display type ---------- */
+@layer components {
+  .chamfer {
+    --c: 14px;
+    clip-path: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c));
+  }
+  .chamfer-lg {
+    --c: 28px;
+    clip-path: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c));
+  }
+  /* 1px chamfered outline: outer = line colour, inner = surface, inset by 1px */
+  .chamfer-frame {
+    --c: 14px;
+    position: relative;
+    background: var(--color-line-strong);
+    clip-path: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c));
+    padding: 1px;
+  }
+  .chamfer-frame > .chamfer-inner {
+    --c: 13.5px;
+    height: 100%;
+    background: var(--color-ink-2);
+    clip-path: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c));
+  }
+  /* Glass is an accent for floating panels only. Solid fallback where blur is unsupported or reduced transparency is preferred. */
+  .glass {
+    background: linear-gradient(135deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.02));
+    border: 1px solid rgb(255 255 255 / 0.09);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 20px 50px -20px rgb(0 0 0 / 0.6);
+    backdrop-filter: blur(18px) saturate(150%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass { background: rgb(23 24 27 / 0.96); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .glass { background: rgb(23 24 27 / 0.97); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  }
+  .stroke-text {
+    color: transparent;
+    -webkit-text-stroke: 1px rgb(236 236 232 / 0.16);
+  }
+  .glow-signal {
+    box-shadow: 0 0 0 1px rgb(255 91 20 / 0.35), 0 10px 40px -10px rgb(255 91 20 / 0.45);
+  }
+  .grid-bg {
+    background-image: linear-gradient(rgb(255 255 255 / 0.035) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+  .hud-label {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-mute);
+  }
+}
+@keyframes hud-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes pulse-dot { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .hud-in { animation: hud-in 0.9s var(--ease-out-expo) both; }
+}
+
+/* a page that ends on the light label band runs straight into the footer */
+main:has(> .surface-label:last-child) + footer {
+  margin-top: 0;
 }

@@ -511,5 +511,632 @@
    960,
    1440
   ]
+ },
+ "cut/audi-rs3-8y-1": {
+  "ratio": 1.219,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/audi-rs3-8y-2": {
+  "ratio": 0.911,
+  "widths": [
+   480,
+   629
+  ]
+ },
+ "cut/audi-rsq3-f3-1": {
+  "ratio": 1.325,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "cut/audi-s3-8p-1": {
+  "ratio": 1.083,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/audi-s3-8p-2": {
+  "ratio": 1.659,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/audi-ttrs-8j-1": {
+  "ratio": 0.837,
+  "widths": [
+   480,
+   960,
+   1215
+  ]
+ },
+ "cut/audi-ttrs-8j-2": {
+  "ratio": 0.996,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "cut/balancing-1": {
+  "ratio": 0.82,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/bmw-e36-1": {
+  "ratio": 0.967,
+  "widths": [
+   480,
+   569
+  ]
+ },
+ "cut/bmw-e36-2": {
+  "ratio": 2.655,
+  "widths": [
+   480,
+   730
+  ]
+ },
+ "cut/bmw-m135i-f20-1": {
+  "ratio": 1.412,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "cut/bmw-m135i-f20-2": {
+  "ratio": 0.753,
+  "widths": [
+   480,
+   594
+  ]
+ },
+ "cut/bmw-m140i-f20-1": {
+  "ratio": 1.355,
+  "widths": [
+   480,
+   532
+  ]
+ },
+ "cut/bmw-m240i-g42-1": {
+  "ratio": 0.984,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/bmw-m240i-g42-2": {
+  "ratio": 1.093,
+  "widths": [
+   480,
+   601
+  ]
+ },
+ "cut/bmw-m240i-g42-3": {
+  "ratio": 0.707,
+  "widths": [
+   480,
+   720
+  ]
+ },
+ "cut/bmw-m3-g80-1": {
+  "ratio": 0.616,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/bmw-m3-g80-2": {
+  "ratio": 0.568,
+  "widths": [
+   480,
+   521
+  ]
+ },
+ "cut/bmw-x3m-f97-1": {
+  "ratio": 0.53,
+  "widths": [
+   480,
+   960,
+   1215
+  ]
+ },
+ "cut/custom-one-2": {
+  "ratio": 2.713,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "cut/custom-two-2": {
+  "ratio": 0.729,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "cut/cv-repair-1": {
+  "ratio": 1.139,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/flanges-1": {
+  "ratio": 0.832,
+  "widths": [
+   480,
+   960,
+   1327
+  ]
+ },
+ "cut/flexdisc-1": {
+  "ratio": 1.202,
+  "widths": [
+   480,
+   579
+  ]
+ },
+ "cut/jxb-1": {
+  "ratio": 1.281,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/jxb-2": {
+  "ratio": 0.867,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/mercedes-g-w460-1": {
+  "ratio": 0.623,
+  "widths": [
+   480,
+   960,
+   1113
+  ]
+ },
+ "cut/mustang-s550-1": {
+  "ratio": 0.934,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/nissan-gtr-r35-1": {
+  "ratio": 0.981,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/nissan-gtr-r35-2": {
+  "ratio": 0.985,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "cut/nissan-r32-1": {
+  "ratio": 1.518,
+  "widths": [
+   480,
+   496
+  ]
+ },
+ "cut/pu-bmw-1": {
+  "ratio": 1.271,
+  "widths": [
+   480,
+   720
+  ]
+ },
+ "cut/pu-bmw-2": {
+  "ratio": 0.974,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "cut/pu-bmw-3": {
+  "ratio": 0.881,
+  "widths": [
+   480,
+   720
+  ]
+ },
+ "cut/pu-dodge-1": {
+  "ratio": 0.719,
+  "widths": [
+   480,
+   960,
+   1215
+  ]
+ },
+ "cut/ref-aluminium": {
+  "ratio": 0.644,
+  "widths": [
+   480,
+   960,
+   1065
+  ]
+ },
+ "cut/ref-cv-shaft": {
+  "ratio": 0.654,
+  "widths": [
+   480,
+   960,
+   1062
+  ]
+ },
+ "cut/ref-flange-ujoint": {
+  "ratio": 0.634,
+  "widths": [
+   480,
+   960,
+   1062
+  ]
+ },
+ "cut/ref-one-piece": {
+  "ratio": 0.656,
+  "widths": [
+   480,
+   960,
+   1044
+  ]
+ },
+ "cut/ref-supra-a90": {
+  "ratio": 0.649,
+  "widths": [
+   480,
+   960,
+   1056
+  ]
+ },
+ "cut/ref-two-piece": {
+  "ratio": 0.631,
+  "widths": [
+   480,
+   960,
+   1062
+  ]
+ },
+ "cut/regen-1": {
+  "ratio": 1.069,
+  "widths": [
+   480,
+   580
+  ]
+ },
+ "cut/regen-2": {
+  "ratio": 0.988,
+  "widths": [
+   480,
+   516
+  ]
+ },
+ "cut/vw-arteon-r-1": {
+  "ratio": 1.184,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/vw-golf-7r-2": {
+  "ratio": 1.483,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/vw-golf-7r-3": {
+  "ratio": 0.719,
+  "widths": [
+   480,
+   640
+  ]
+ },
+ "cut/pu-round": {
+  "ratio": 0.523,
+  "widths": [
+   480,
+   960,
+   1440
+  ]
+ },
+ "pack/audi-rs3-8y-2": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/audi-rsq3-f3-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/audi-s3-8p-2": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/audi-ttrs-8j-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/balancing-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/bmw-e36-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/bmw-m135i-f20-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/bmw-m140i-f20-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/bmw-m240i-g42-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/bmw-m3-g80-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/bmw-x3m-f97-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/custom-one-2": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/custom-two-2": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/cv-repair-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/flanges-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/flexdisc-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/jxb-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/mercedes-g-w460-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/mustang-s550-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/nissan-gtr-r35-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/nissan-r32-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/pu-bmw-2": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/pu-dodge-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/regen-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/vw-arteon-r-1": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "pack/vw-golf-7r-2": {
+  "ratio": 0.75,
+  "widths": [
+   480,
+   800,
+   1200
+  ]
+ },
+ "row/components": {
+  "ratio": 0.375,
+  "widths": [
+   640,
+   1200,
+   1800
+  ]
+ },
+ "row/driveshafts": {
+  "ratio": 0.375,
+  "widths": [
+   640,
+   1200,
+   1800
+  ]
+ },
+ "row/services": {
+  "ratio": 0.375,
+  "widths": [
+   640,
+   1200,
+   1800
+  ]
+ },
+ "row/supports": {
+  "ratio": 0.375,
+  "widths": [
+   640,
+   1200,
+   1800
+  ]
+ },
+ "ctx/audi-rs6-c7": {
+  "ratio": 1.25,
+  "widths": [
+   480,
+   900,
+   1400
+  ]
+ },
+ "ctx/fiesta-proto": {
+  "ratio": 1.25,
+  "widths": [
+   480,
+   900,
+   1400
+  ]
+ },
+ "ctx/gtr-oem-vs": {
+  "ratio": 1.25,
+  "widths": [
+   480,
+   900,
+   1400
+  ]
+ },
+ "ctx/m240i-dyno": {
+  "ratio": 1.25,
+  "widths": [
+   480,
+   900,
+   1400
+  ]
+ },
+ "hero/poster": {
+  "ratio": 0.563,
+  "widths": [
+   900,
+   1600
+  ]
  }
 }

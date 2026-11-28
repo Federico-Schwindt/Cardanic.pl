@@ -7,12 +7,18 @@ const { settings } = await getCatalog();
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 ---
 
-<Base title="Custom driveshaft" description="Configure a custom one-piece or two-piece driveshaft: length, tube, joints and power. Live price, technical drawing and critical speed check.">
-  <section class="wrap pt-14 md:pt-20">
-    <h1 class="display text-[clamp(2.4rem,5.6vw,4.6rem)]">Build it to measure</h1>
-    <p class="mt-4 max-w-[56ch] text-lg text-mute">Pick the tube, joints and power target. The drawing, price and critical speed update as you go.</p>
+<Base
+  title="Custom driveshaft configurator"
+  description="Configure a custom one-, two- or three-piece driveshaft in 3D: length and split, tube, joints, end fittings, center supports, slip, finish and balancing. Live price, lead time and critical speed check."
+>
+  <section class="wrap flex flex-wrap items-end justify-between gap-x-10 gap-y-4 pb-7 pt-10 md:pt-12">
+    <div>
+      <p class="hud-label">Custom driveshaft configurator</p>
+      <h1 class="display mt-3 text-[clamp(2rem,4.2vw,3.4rem)]">Build it to measure</h1>
+    </div>
+    <p class="max-w-[52ch] text-[0.95rem] text-mute">
+      Eight steps from vehicle to review. The 3D model, price, lead time and critical speed update with every choice, and engineering checks the spec before we cut tube.
+    </p>
   </section>
-  <section class="wrap mt-12">
-    <Configurator client:load pricing={settings.pricing} base={base} />
-  </section>
+  <Configurator client:load pricing={settings.pricing} base={base} />
 </Base>

@@ -9,29 +9,29 @@ export default function AddToCart({ slug, name, priceEur, image, meta, priceFrom
   const [added, setAdded] = useState(false);
   if (priceFrom && configurable) {
     return (
-      <div class="flex flex-wrap gap-3">
-        <a href={`${base}/custom?from=${slug}`} class="btn btn-primary">
+      <div class="flex flex-wrap gap-3" data-main-atc>
+        <a href={`${base}/custom?from=${slug}`} class="btn btn-primary flex-1 sm:flex-none">
           Configure this shaft
         </a>
       </div>
     );
   }
   return (
-    <div class="flex flex-wrap items-center gap-3">
+    <div class="flex flex-wrap items-center gap-3" data-main-atc>
       <div class="inline-flex h-12 items-center border border-line-strong">
-        <button type="button" class="inline-flex h-full w-11 items-center justify-center text-mute hover:text-bone" onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Decrease quantity">
+        <button type="button" class="inline-flex h-full w-11 items-center justify-center text-mute hover:text-bone" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Decrease quantity">
           <Icon name="minus" size={16} />
         </button>
         <span class="mono w-8 text-center" aria-live="polite">
           {qty}
         </span>
-        <button type="button" class="inline-flex h-full w-11 items-center justify-center text-mute hover:text-bone" onClick={() => setQty(Math.min(20, qty + 1))} aria-label="Increase quantity">
+        <button type="button" class="inline-flex h-full w-11 items-center justify-center text-mute hover:text-bone" onClick={() => setQty((q) => Math.min(20, q + 1))} aria-label="Increase quantity">
           <Icon name="plus" size={16} />
         </button>
       </div>
       <button
         type="button"
-        class="btn btn-primary min-w-[200px]"
+        class="btn btn-primary min-w-[200px] flex-1"
         onClick={() => {
           addLine({ key: `p:${slug}`, slug, name, unitPriceEur: priceEur, image, meta }, qty);
           setAdded(true);

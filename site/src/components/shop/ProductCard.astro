@@ -1,43 +1,72 @@
 ---
+/** Product card v3: landscape 4:3 frame (shafts are long objects), fitment-first copy, rating, construction,
+ *  lead time and price. Prefers the Codex studio packshot, then the cutout, then the original photo. */
 import type { Product } from '@cardanic/shared';
 import Picture from '../ui/Picture.astro';
 import Price from '../ui/Price.astro';
 import { url } from '../../lib/url.ts';
+import { hasImage } from '../../lib/images.ts';
 
 interface Props {
   product: Product;
   size?: 'lg' | 'md';
   sizes?: string;
 }
-const { product: p, size = 'md', sizes = '(min-width: 1024px) 25vw, 50vw' } = Astro.props;
-const img = p.images[0];
+const { product: p, sizes = '(min-width: 1024px) 25vw, 50vw' } = Astro.props;
+const img = p.images.find((i) => !i.reference) ?? p.images[0];
+const name = img ? img.src.split('/').pop()! : '';
+const pack = img && hasImage(`pack/${name}`) ? `pack/${name}` : '';
+const cut = !pack && img && hasImage(`cut/${name}`) ? `cut/${name}` : '';
+const pieces = p.pieces === 2 ? 'Two-piece' : p.pieces === 3 ? 'Three-piece' : p.pieces === 1 ? 'One-piece' : '';
+const kind = p.category === 'center_support' ? 'Center support' : p.category === 'service' ? 'Service' : p.category === 'component' ? 'Component' : pieces;
+const lead = (p as Product & { lead_time_days?: number }).lead_time_days ?? 10;
+const meta = [p.power_rating_hp ? `${p.power_rating_hp}HP+` : '', kind, p.category === 'service' ? `${lead} working days` : `Ships in ~${lead} days`].filter(Boolean);
 ---
 
-<a href={url(`p/${p.slug}`)} class="group flex h-full flex-col" data-product-card>
-  <div class:list={['relative overflow-hidden rounded-[2px] bg-ink-3', size === 'lg' ? 'aspect-[4/5] md:aspect-auto md:flex-1' : 'aspect-[4/5]']}>
+<a href={url(`p/${p.slug}`)} class="group flex h-full flex-col border border-line bg-ink-2 transition-colors duration-300 hover:border-line-strong" data-product-card data-fits={p.fitments.join(' ')}>
+  <div class="relative aspect-[4/3] overflow-hidden bg-[radial-gradient(75%_70%_at_50%_45%,#26272c_0%,#141517_75%)]">
     {
-      img && (
-        <Picture
-          src={img.src}
-          alt={img.alt}
-          sizes={sizes}
-          class="absolute inset-0"
-          imgClass={`h-full w-full transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04] ${img.reference ? 'bg-[#e9e9e6] object-contain p-4' : 'object-cover'}`}
-        />
-      )
+      img &&
+        (pack ? (
+          <Picture src={pack} alt={img.alt} sizes={sizes} class="absolute inset-0" imgClass="h-full w-full object-contain drop-shadow-[0_22px_22px_rgba(0,0,0,0.55)] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-1.5" />
+        ) : cut ? (
+          <Picture src={cut} alt={img.alt} sizes={sizes} class="absolute inset-[9%] flex items-center justify-center" imgClass="max-h-full w-auto max-w-full object-contain drop-shadow-[0_22px_22px_rgba(0,0,0,0.55)] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-1.5" />
+        ) : (
+          <Picture src={img.src} alt={img.alt} sizes={sizes} class="absolute inset-0" imgClass={`h-full w-full transition-transform duration-500 group-hover:scale-[1.03] ${img.reference ? 'object-contain p-6 mix-blend-multiply bg-[#e9e9e6]' : 'object-cover'}`} />
+        ))
     }
+    <span data-fits-badge hidden class="absolute left-3 top-3 inline-flex items-center gap-1.5 bg-bone px-2 py-1 text-[0.7rem] font-semibold text-ink">
+      <span class="h-1.5 w-1.5 rounded-full bg-ok"></span>Fits your car
+    </span>
+    {img?.reference && <span class="absolute bottom-3 left-3 text-[0.68rem] text-dim">Reference image</span>}
   </div>
-  <div class="mt-4 flex items-start justify-between gap-4">
-    <div class="min-w-0">
-      <h3 class:list={['font-semibold leading-snug', size === 'lg' ? 'text-lg md:text-xl' : 'text-[0.95rem]']}>{p.name}</h3>
-      <p class="mono mt-1.5 text-[0.72rem] text-mute">
-        {p.power_rating_hp ? `${p.power_rating_hp}HP+` : p.category === 'service' ? 'Service' : 'Component'}
-        {p.pieces ? ` · ${p.pieces === 2 ? 'Two-piece' : 'One-piece'}` : ''}
-        {img?.reference ? ' · Reference image' : ''}
-      </p>
+  <div class="flex flex-1 flex-col gap-3 p-4">
+    <h3 class="font-semibold leading-snug text-bone [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">{p.name}</h3>
+    <p class="text-[0.78rem] text-dim">{meta.join(' · ')}</p>
+    <div class="mt-auto flex items-center justify-between gap-3 border-t border-line pt-3">
+      <p class="font-semibold"><Price eur={p.price_eur} from={p.price_from} /></p>
+      <span class="inline-flex items-center gap-1.5 text-sm text-mute transition-colors group-hover:text-signal">
+        View
+        <svg width="14" height="14" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.66 133.66l-72 72a8 8 0 0 1-11.32-11.32L196.69 136H40a8 8 0 0 1 0-16h156.69l-58.35-58.34a8 8 0 0 1 11.32-11.32l72 72a8 8 0 0 1 0 11.32Z" /></svg>
+      </span>
     </div>
-    <p class="shrink-0 text-[0.95rem] font-semibold">
-      <Price eur={p.price_eur} from={p.price_from} />
-    </p>
   </div>
 </a>
+
+<script>
+  // "Fits your car" from the vehicle saved by the finder / product page.
+  const mark = () => {
+    let slug = '';
+    try {
+      slug = (JSON.parse(localStorage.getItem('cdn-vehicle') || 'null') as { slug?: string } | null)?.slug ?? '';
+    } catch {
+      /* ignore */
+    }
+    document.querySelectorAll<HTMLElement>('[data-product-card]').forEach((card) => {
+      const badge = card.querySelector<HTMLElement>('[data-fits-badge]');
+      if (badge) badge.hidden = !slug || !(card.dataset.fits ?? '').split(' ').includes(slug);
+    });
+  };
+  mark();
+  addEventListener('storage', mark);
+</script>

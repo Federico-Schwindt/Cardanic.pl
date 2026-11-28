@@ -102,6 +102,7 @@ export const admin = new Hono<Env>()
   })
   .post('/admin/publish', async (c) => {
     const { sql, dispatch } = c.var.deps;
+    if (!dispatch) throw fail(500, 'not_configured', 'Publishing is not configured on this server (GITHUB_DISPATCH_TOKEN).');
     const now = c.var.deps.now?.() ?? new Date();
     // Claim the slot atomically: only succeeds when the last publish is older than the cooldown.
     const claimed = await sql`
@@ -110,7 +111,6 @@ export const admin = new Hono<Env>()
       where (settings.value #>> '{}')::timestamptz < ${now.toISOString()}::timestamptz - make_interval(secs => ${PUBLISH_COOLDOWN_S})
       returning key`;
     if (!claimed.length) throw fail(429, 'cooldown', 'Catalog was published less than 10 minutes ago.');
-    if (!dispatch) throw fail(500, 'not_configured', 'Publishing is not configured on this server.');
     await dispatch();
     return ok(c, { publishedAt: now.toISOString(), nextAllowedAt: new Date(now.getTime() + PUBLISH_COOLDOWN_S * 1000).toISOString() });
   })

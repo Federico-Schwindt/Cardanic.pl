@@ -1,15 +1,13 @@
 ---
-/** Home page body below the hero. Each block uses a different layout family (form band, asymmetric grid,
- *  drawing feature, horizontal scroller, masonry, split, manifesto band, two-column FAQ, contact band). */
+/** Home v3 below the hero: trust strip, bestseller grid, category rows, PU spotlight, featured build,
+ *  configurator teaser, process on the light label surface, shipping + FAQ, WhatsApp close. */
 import type { Product } from '@cardanic/shared';
 import type { Build, Vehicle, Settings } from '../../lib/catalog.ts';
-import VehicleFinder from './VehicleFinder.tsx';
 import ProductCard from '../shop/ProductCard.astro';
 import Picture from '../ui/Picture.astro';
-import UpgradeLabel from '../ui/UpgradeLabel.astro';
-import { ShaftDrawing } from '../configurator/ShaftDrawing.tsx';
-import { url, CONTACT, waLink } from '../../lib/url.ts';
 import Icon from '../ui/Icon.astro';
+import { url, CONTACT, waLink } from '../../lib/url.ts';
+import { hasImage } from '../../lib/images.ts';
 
 interface Props {
   products: Product[];
@@ -17,181 +15,293 @@ interface Props {
   builds: Build[];
   settings: Settings;
 }
-const { products, vehicles, builds, settings } = Astro.props;
-const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const featured = products.filter((p) => p.featured).sort((a, b) => a.sort - b.sort);
-const [lead, ...rest] = featured;
+const { products, builds, settings } = Astro.props;
+const bySlug = (s: string) => products.find((p) => p.slug === s);
+const cutOr = (name: string) => (hasImage(`cut/${name}`) ? `cut/${name}` : `products/${name}`);
+const firstOf = (...keys: string[]) => keys.find(hasImage) ?? keys[keys.length - 1]!;
+const ship = settings.shipping_zones;
+
+const bestsellers = [
+  'bmw-m3-g80-m4-g82-xdrive-two-piece',
+  'bmw-m240i-g42-xdrive-two-piece',
+  'audi-rs3-8y-two-piece',
+  'nissan-gtr-r35-front-driveshaft',
+  'cardanic-pu-center-support-bmw',
+  'jxb-performance-center-support',
+  'audi-ttrs-8j-driveshaft',
+  'vw-golf-7r-audi-s3-8v-driveshaft',
+]
+  .map(bySlug)
+  .filter(Boolean) as Product[];
+
+const inCat = (key: string) => products.filter((p) => p.category === key);
+const fromPrice = (key: string) => Math.min(...inCat(key).map((p) => p.price_eur));
+const cats = [
+  { key: 'driveshaft', title: 'Upgraded driveshafts', sub: 'One and two-piece, rated for 1000HP+. Chromoly, aluminium or carbon tubes.', img: firstOf(`row/driveshafts`, cutOr('custom-two-2')) },
+  { key: 'center_support', title: 'Center supports', sub: 'Our orange PU supports and JXB Performance billet carriers.', img: firstOf('row/supports', 'cut/pu-round') },
+  { key: 'component', title: 'Joints, flanges, flex discs', sub: 'Forged U-joints, yokes, guibos and high-angle CV joints.', img: firstOf('row/components', cutOr('flanges-1')) },
+  { key: 'service', title: 'Regeneration and balancing', sub: 'Your OEM shaft inspected, rebuilt and dynamically balanced.', img: firstOf('row/services', cutOr('regen-1')) },
+];
+
+const trust = [
+  ['truck', `Shipping from €${ship.PL}`, 'Poland, EU and worldwide, flat rate by zone'],
+  ['gauge', 'Dynamically balanced', 'Every shaft, as a complete assembly'],
+  ['wrench', 'Built to order', 'About 10 working days, confirmed with your order'],
+  ['check', 'Labelled for your car', 'Car, OE number and rating on every shaft'],
+] as const;
+
+const byImg = (n: string) => builds.find((b) => b.image.endsWith(`/${n}`));
+const featured = byImg('gtr-oem-vs') ?? builds[0];
+const thumbs = ['m240i-dyno', 'fiesta-proto', 'audi-rs6-c7'].map(byImg).filter(Boolean) as Build[];
+const ctxOr = (b: Build) => {
+  const name = b.image.split('/').pop()!;
+  return hasImage(`ctx/${name}`) ? `ctx/${name}` : b.image;
+};
+
 const steps = [
-  { t: 'Measure', d: 'Send the OE number, or the length and both end types. A photo of the old shaft helps.', img: 'products/custom-one-2' },
-  { t: 'Engineer', d: 'Tube, wall and joints are chosen for your power, RPM and length before anything is cut.', img: 'builds/cnc' },
-  { t: 'Build', d: 'New tube, upgraded joints and supports, welded and finished in satin black.', img: 'builds/bench' },
-  { t: 'Balance', d: 'Every shaft is dynamically balanced as a complete assembly.', img: 'products/balancing-1' },
-  { t: 'Ship', d: 'Packed for transport and shipped across Poland, the EU and worldwide.', img: 'builds/shafts-floor' },
+  ['Measure', 'Send the OE number, or the length and both end types. A photo of the old shaft is enough to start.'],
+  ['Engineer', 'Tube, wall and joints are matched to your power, RPM and length before anything is cut.'],
+  ['Build', 'New tube, upgraded joints and supports, welded and finished in satin black.'],
+  ['Balance', 'Every shaft is dynamically balanced as a complete assembly.'],
+  ['Ship', 'Packed for long parts, shipped across Poland, the EU and worldwide.'],
 ];
 const faq = [
-  ['Which shaft fits my car?', 'Search by make and model, or by the OE number printed on your current shaft. If you are unsure, send a photo on WhatsApp and we will confirm the part.'],
+  ['Which shaft fits my car?', 'Search by make and model, or by the OE number printed on your current shaft. Unsure? Send a photo on WhatsApp and we confirm the part.'],
   ['What does 1000HP+ mean?', 'It is the power level our upgraded shafts are built for. Customer cars run them from big-turbo street builds to 1400 HP drag setups.'],
   ['Is every shaft balanced?', 'Yes. Dynamic balancing of the complete assembly is part of every build, repair and custom order.'],
   ['Can you rebuild my original shaft?', 'Yes. Regeneration covers inspection, new joints and center support where needed, and balancing.'],
   ['How long does a custom order take?', 'Our engineers check the spec first. Lead time is shown on each product and confirmed with your order.'],
-  ['Do you ship outside the EU?', 'Yes, worldwide. Shipping is calculated at checkout by destination zone.'],
+  ['Do you ship outside the EU?', 'Yes, worldwide, at a flat rate per zone shown on every product page and in the cart.'],
 ];
-const demoCfg = {
-  construction: 'two_piece', lengthMm: 1560, material: 'chromoly', odMm: 89, wallMm: 3.0, frontJoint: 'flex_disc',
-  rearJoint: 'ujoint_1350', frontEnd: 'flange', rearEnd: 'flange', centerSupport: 'cardanic_pu', powerHp: 1000, maxRpm: 7500,
-} as const;
 ---
 
-<section id="finder" class="relative z-10 border-y border-line bg-ink-2">
-  <div class="wrap py-12 md:py-14">
-    <h2 class="display-md text-[clamp(1.6rem,2.8vw,2.3rem)]">Find the shaft for your car</h2>
-    <div class="mt-8">
-      <VehicleFinder client:visible vehicles={vehicles} base={base} />
-    </div>
-  </div>
-</section>
-
-<section class="wrap py-24 md:py-32">
-  <div class="reveal flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-    <h2 class="display-md max-w-[16ch] text-[clamp(2rem,4.2vw,3.6rem)]">Upgrades that hold 1000HP+</h2>
-    <a href={url('shop')} class="inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.06em] text-mute hover:text-bone">All parts <Icon name="arrow-right" size={16} /></a>
-  </div>
-  <div class="mt-12 grid gap-x-6 gap-y-12 md:grid-cols-4 md:grid-rows-2">
-    {lead && <div class="reveal md:col-span-2 md:row-span-2"><ProductCard product={lead} size="lg" sizes="(min-width: 1024px) 50vw, 100vw" /></div>}
-    {rest.slice(0, 4).map((p) => <div class="reveal"><ProductCard product={p} /></div>)}
-  </div>
-</section>
-
-<section class="relative overflow-hidden border-y border-line bg-ink-2">
-  <div class="wrap grid gap-12 py-24 md:py-32 lg:grid-cols-[0.9fr_1.4fr] lg:items-center">
-    <div class="reveal">
-      <h2 class="display-md text-[clamp(2rem,4vw,3.4rem)]">Not in the catalog? Build it to measure.</h2>
-      <p class="mt-6 max-w-[46ch] text-lg leading-relaxed text-mute">
-        Enter length, tube and joints. You get a live price, a technical drawing and a critical speed check before you order.
-      </p>
-      <a href={url('custom')} class="btn btn-primary mt-9">Build custom</a>
-    </div>
-    <div class="reveal rounded-[2px] border border-line bg-ink p-4 md:p-6">
-      <ShaftDrawing cfg={demoCfg} class="w-full" />
-      <div class="mono mt-4 grid grid-cols-2 gap-4 border-t border-line pt-4 text-[0.72rem] text-mute md:grid-cols-4">
-        <div><span class="block text-dim">Tube</span>Chromoly Ø89 × 3.0</div>
-        <div><span class="block text-dim">Construction</span>Two-piece, PU support</div>
-        <div><span class="block text-dim">Rated</span>1000HP+</div>
-        <div><span class="block text-dim">Balancing</span>Included</div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="py-24 md:py-32">
-  <div class="wrap">
-    <h2 class="reveal display-md max-w-[18ch] text-[clamp(2rem,4vw,3.4rem)]">From your measurements to your driveway</h2>
-  </div>
-  <ol class="mt-12 flex snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-4 md:px-10 [scrollbar-width:thin]">
+<!-- trust strip -->
+<section class="border-b border-line">
+  <ul class="wrap grid grid-cols-2 lg:grid-cols-4">
     {
-      steps.map((s, i) => (
-        <li class="w-[78vw] max-w-[360px] shrink-0 snap-start">
-          <div class="aspect-[3/4] overflow-hidden rounded-[2px] bg-ink-3">
-            <Picture src={s.img} alt={s.t} sizes="360px" imgClass="h-full w-full object-cover" class="block h-full" />
+      trust.map(([icon, t, d], i) => (
+        <li class:list={['flex gap-4 py-7 pr-4 lg:py-9', i > 0 && 'lg:border-l lg:border-line lg:pl-8', i % 2 === 1 && 'max-lg:border-l max-lg:border-line max-lg:pl-4', i > 1 && 'max-lg:border-t max-lg:border-line']}>
+          <span class="mt-0.5 text-signal"><Icon name={icon} size={22} /></span>
+          <div>
+            <p class="font-semibold leading-snug">{t}</p>
+            <p class="mt-1 text-sm leading-snug text-dim">{d}</p>
           </div>
-          <p class="mt-5 flex items-baseline gap-3">
-            <span class="mono text-xs text-signal">{String(i + 1).padStart(2, '0')}</span>
-            <span class="display-md text-xl">{s.t}</span>
-          </p>
-          <p class="mt-2 text-sm leading-relaxed text-mute">{s.d}</p>
         </li>
       ))
     }
-  </ol>
+  </ul>
 </section>
 
-<section class="wrap pb-24 md:pb-32">
-  <div class="reveal flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-    <h2 class="display-md text-[clamp(2rem,4vw,3.4rem)]">Customer builds</h2>
-    <a href={url('builds')} class="inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.06em] text-mute hover:text-bone">See all builds <Icon name="arrow-right" size={16} /></a>
+<!-- bestsellers: a grid, every product visible -->
+<section class="wrap py-20 md:py-28">
+  <div class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+    <div>
+      <p class="eyebrow">Most ordered</p>
+      <h2 class="display-md mt-3 text-[clamp(2rem,3.6vw,3.2rem)]">Proven upgrades, ready to build</h2>
+    </div>
+    <a href={url('shop')} class="link-arrow">Shop all {products.length} parts <Icon name="arrow-right" size={16} /></a>
   </div>
-  <div class="mt-12 columns-1 gap-6 sm:columns-2 lg:columns-3 [&>*]:mb-6">
+  <div class="-mx-5 mt-10 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-2 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-4">
+    {bestsellers.map((p) => (
+      <div class="w-[84vw] max-w-[360px] shrink-0 snap-start sm:w-auto sm:max-w-none"><ProductCard product={p} sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 84vw" /></div>
+    ))}
+  </div>
+</section>
+
+<!-- categories as long rows: the product is a long object, so are its frames -->
+<section class="border-t border-line">
+  <div class="wrap pt-20 md:pt-28">
+    <p class="eyebrow">What we build</p>
+    <h2 class="display-md mt-3 max-w-[20ch] text-[clamp(2rem,3.6vw,3.2rem)]">Everything between the gearbox and the diff</h2>
+  </div>
+  <ul class="mt-10 border-t border-line md:mt-14">
     {
-      builds.slice(0, 6).map((b) => (
-        <figure class="reveal break-inside-avoid">
-          <div class="overflow-hidden rounded-[2px] bg-ink-3">
-            <Picture src={b.image} alt={`${b.title}, ${b.spec}`} sizes="(min-width: 1024px) 33vw, 100vw" imgClass="w-full" />
-          </div>
-          <figcaption class="mt-3 flex items-baseline justify-between gap-4">
-            <span class="font-semibold">{b.title}</span>
-            <span class="mono shrink-0 text-xs text-signal">{b.spec}</span>
-          </figcaption>
-          <p class="mt-1 text-sm text-mute">{b.note}</p>
-        </figure>
+      cats.map((c) => (
+        <li class="border-b border-line">
+          <a href={url(`shop?category=${c.key}`)} class="group block transition-colors duration-300 hover:bg-ink-2">
+            <div class="wrap grid items-center gap-x-8 gap-y-4 py-8 md:grid-cols-12 md:py-6">
+              <div class="md:col-span-3">
+                <p class="display-md text-[1.6rem] md:text-[1.75rem]">{c.title}</p>
+                <p class="mt-2 max-w-[34ch] text-sm leading-relaxed text-mute">{c.sub}</p>
+              </div>
+              <div class="relative h-[150px] md:col-span-6 md:h-[200px]">
+                <Picture
+                  src={c.img}
+                  alt=""
+                  sizes="(min-width: 768px) 50vw, 100vw"
+                  class="absolute inset-0 flex items-center justify-center"
+                  imgClass="max-h-full w-auto max-w-full object-contain drop-shadow-[0_24px_30px_rgba(0,0,0,0.6)] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-2"
+                />
+              </div>
+              <div class="flex items-center justify-between gap-6 md:col-span-3 md:justify-end">
+                <p class="text-sm text-mute md:text-right">
+                  from <span class="text-lg font-semibold text-bone" data-eur={fromPrice(c.key)}>€{fromPrice(c.key)}</span>
+                  <br />
+                  {inCat(c.key).length} {inCat(c.key).length === 1 ? 'part' : 'parts'}
+                </p>
+                <span class="grid h-11 w-11 shrink-0 place-items-center border border-line-strong transition-colors duration-300 group-hover:border-signal group-hover:bg-signal group-hover:text-ink">
+                  <Icon name="arrow-right" size={18} />
+                </span>
+              </div>
+            </div>
+          </a>
+        </li>
       ))
     }
+  </ul>
+</section>
+
+<!-- PU support spotlight -->
+<section class="relative isolate">
+  <!-- glow sized inside the section (closest-side fades to zero at its own box), so it never meets a hard edge -->
+  <div aria-hidden="true" class="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[78%] w-[min(1100px,96vw)] -translate-x-1/2 -translate-y-1/2 bg-[radial-gradient(closest-side,rgba(255,91,20,0.2),rgba(255,91,20,0.07)_55%,transparent)]"></div>
+  <div class="wrap relative grid items-center gap-10 py-24 md:py-32 lg:grid-cols-[0.9fr_1.6fr_0.85fr] lg:gap-6">
+    <div class="order-2 lg:order-1">
+      <p class="eyebrow text-signal">Cardanic PU center support</p>
+      <h2 class="display-md mt-4 text-[clamp(2rem,3.4vw,3rem)]">The orange one is ours.</h2>
+      <p class="mt-5 max-w-[38ch] text-mute">Polyurethane insert, new bearing, OEM+ fitment. Cures knocking and slop from a tired rubber support without the harshness of a solid mount.</p>
+      <a href={url('p/cardanic-pu-center-support-bmw')} class="btn btn-primary mt-8">Shop from <span data-eur="149">€149</span></a>
+    </div>
+    <div class="relative order-1 lg:order-2">
+      <Picture src={firstOf('cut/pu-round', cutOr('pu-bmw-2'))} alt="Cardanic orange polyurethane center support with machined aluminium housing" sizes="(min-width: 1024px) 46vw, 92vw" imgClass="relative mx-auto w-full max-w-[760px] drop-shadow-[0_50px_50px_rgba(0,0,0,0.75)]" />
+      <div aria-hidden="true" class="mx-auto -mt-6 h-8 w-[62%] rounded-[50%] bg-black/70 blur-2xl"></div>
+    </div>
+    <dl class="order-3 divide-y divide-line border-y border-line">
+      {[['Insert', 'Polyurethane, orange'], ['Bearing', 'New, sealed'], ['Fits', 'BMW E46, E9x, F10'], ['Also for', 'Challenger, Charger 2015+']].map(([k, v]) => (
+        <div class="flex items-baseline justify-between gap-6 py-4"><dt class="text-sm text-dim">{k}</dt><dd class="text-right text-sm font-medium">{v}</dd></div>
+      ))}
+    </dl>
   </div>
 </section>
 
-<section class="border-y border-line">
-  <div class="grid lg:grid-cols-2">
-    <div class="relative min-h-[420px] overflow-hidden bg-ink-3">
-      <Picture src="products/pu-bmw-2" alt="Cardanic orange polyurethane center support bearings" sizes="(min-width: 1024px) 50vw, 100vw" class="absolute inset-0" imgClass="h-full w-full object-cover" />
-    </div>
-    <div class="wrap flex flex-col justify-center py-20 lg:max-w-[640px] lg:px-16">
-      <h2 class="reveal display-md text-[clamp(2rem,3.6vw,3rem)]">Our orange support. Their billet carriers.</h2>
-      <p class="reveal mt-6 max-w-[48ch] leading-relaxed text-mute">
-        The Cardanic polyurethane center support replaces a worn rubber bearing without the harshness of a solid mount. For 1000HP+ builds, every
-        upgraded shaft runs a JXB Performance carrier.
-      </p>
-      <div class="reveal mt-9 flex flex-wrap gap-3">
-        <a href={url('p/cardanic-pu-center-support-bmw')} class="btn btn-primary">PU support</a>
-        <a href={url('p/jxb-performance-center-support')} class="btn btn-ghost">JXB carriers</a>
+<!-- featured build: one real number, then three more cars -->
+{
+  featured && (
+    <section class="border-t border-line">
+      <div class="wrap grid gap-10 py-20 md:py-28 lg:grid-cols-12 lg:gap-12">
+        <figure class="relative overflow-hidden bg-ink-3 lg:col-span-5">
+          <div class="aspect-[4/5]">
+            <Picture src={ctxOr(featured)} alt={`${featured.title}, ${featured.spec}`} sizes="(min-width: 1024px) 40vw, 100vw" class="block h-full" imgClass="h-full w-full object-cover" />
+          </div>
+        </figure>
+        <div class="flex flex-col lg:col-span-7">
+          <p class="eyebrow">Customer builds</p>
+          <p class="numeral mt-5 text-[clamp(3.6rem,8vw,7.5rem)] text-signal">{featured.spec}</p>
+          <h2 class="display-md mt-4 text-[clamp(1.6rem,2.6vw,2.4rem)]">{featured.title}</h2>
+          <p class="mt-3 max-w-[52ch] text-mute">{featured.note}</p>
+          <div class="mt-6 flex flex-wrap gap-x-8 gap-y-3">
+            <a href={url('p/nissan-gtr-r35-front-driveshaft')} class="link-arrow">The shaft on this car <Icon name="arrow-right" size={16} /></a>
+            <a href={url('builds')} class="link-arrow text-mute">All builds <Icon name="arrow-right" size={16} /></a>
+          </div>
+          <div class="mt-auto grid grid-cols-3 gap-3 pt-10">
+            {thumbs.map((b) => (
+              <figure>
+                <div class="aspect-[4/5] overflow-hidden bg-ink-3">
+                  <Picture src={ctxOr(b)} alt={`${b.title}, ${b.spec}`} sizes="(min-width: 1024px) 18vw, 32vw" class="block h-full" imgClass="h-full w-full object-cover transition-transform duration-500 hover:scale-[1.03]" />
+                </div>
+                <figcaption class="mt-3">
+                  <p class="text-sm font-semibold leading-snug">{b.title}</p>
+                  <p class="mono mt-1 text-[0.7rem] text-dim">{b.spec}</p>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+<!-- configurator teaser -->
+<section class="relative overflow-hidden border-y border-line bg-ink-2">
+  <div class="wrap relative grid items-center gap-12 py-20 md:py-28 lg:grid-cols-12">
+    <div class="lg:col-span-5">
+      <p class="eyebrow">Configurator</p>
+      <h2 class="display mt-4 text-[clamp(2.3rem,4.6vw,4.2rem)]">Not in the catalog? Build it to measure.</h2>
+      <p class="mt-6 max-w-[44ch] text-lg text-mute">Length, tube, joints, ends, support and finish, with a live price and a critical speed check before you order. An engineer reviews every custom spec.</p>
+      <div class="mt-9 flex flex-wrap items-center gap-x-8 gap-y-4">
+        <a href={url('custom')} class="btn btn-primary">Configure a shaft</a>
+        <a href={waLink('Hi Cardanic, I need a custom driveshaft. My car / measurements: ')} class="link-arrow" rel="noopener"><Icon name="whatsapp" size={18} /> Or send us your measurements</a>
       </div>
     </div>
+    <div class="relative lg:col-span-7">
+      {
+        hasImage('anatomy/hero_34') ? (
+          <Picture src="anatomy/hero_34" alt="Cardanic two-piece driveshaft, 3D render" sizes="(min-width: 1024px) 55vw, 100vw" imgClass="relative w-full drop-shadow-[0_40px_40px_rgba(0,0,0,0.6)]" />
+        ) : (
+          <Picture src={firstOf('pack/custom-two-2', cutOr('custom-two-2'))} alt="Cardanic custom two-piece driveshaft" sizes="(min-width: 1024px) 55vw, 100vw" imgClass="relative mx-auto max-h-[460px] w-auto drop-shadow-[0_40px_40px_rgba(0,0,0,0.6)]" />
+        )
+      }
+      <dl class="mt-6 grid grid-cols-3 border-t border-line">
+        {[['Pieces', '1, 2 or 3'], ['Tubes', 'Steel to carbon'], ['Estimate', 'from €990']].map(([k, v], i) => (
+          <div class:list={['pt-4', i > 0 && 'border-l border-line pl-5']}>
+            <dt class="text-xs text-dim">{k}</dt>
+            <dd class="mt-1 font-semibold">{k === 'Estimate' ? <span>from <span data-eur="990">€990</span></span> : v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   </div>
 </section>
 
-<section class="wrap py-24 md:py-36">
-  <p class="reveal display text-[clamp(2.6rem,7.5vw,7rem)]">
-    Built in Poland.<br /><span class="text-mute">Shipped worldwide.</span>
-  </p>
-  <div class="reveal mt-14 grid gap-px overflow-hidden rounded-[2px] border border-line bg-line sm:grid-cols-3">
+<!-- process on the light workshop-label surface -->
+<section class="surface-label">
+  <div class="wrap py-20 md:py-28">
+    <div class="grid gap-6 md:grid-cols-12">
+      <p class="eyebrow md:col-span-3">How an order runs</p>
+      <h2 class="display-md max-w-[20ch] text-[clamp(2rem,3.6vw,3.2rem)] md:col-span-9">From your measurements to your driveway</h2>
+    </div>
+    <ol class="mt-14 grid gap-px bg-black/10 sm:grid-cols-2 lg:grid-cols-5">
+      {
+        steps.map(([t, d], i) => (
+          <li class="bg-label p-6 lg:min-h-[240px]">
+            <p class="numeral text-[2.4rem] text-signal">{String(i + 1).padStart(2, '0')}</p>
+            <p class="mt-6 text-lg font-semibold">{t}</p>
+            <p class="mt-2 text-sm leading-relaxed text-[#5d5d58]">{d}</p>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>
+
+<!-- shipping + FAQ -->
+<section class="wrap grid gap-14 py-20 md:py-28 lg:grid-cols-12">
+  <div class="lg:col-span-4">
+    <p class="eyebrow">Before you order</p>
+    <h2 class="display-md mt-3 text-[clamp(2rem,3.4vw,3rem)]">Questions, answered</h2>
+    <dl class="mt-10 divide-y divide-line border-y border-line">
+      {([['Poland', ship.PL], ['European Union', ship.EU], ['Worldwide', ship.WORLD]] as const).map(([zone, eur]) => (
+        <div class="flex items-baseline justify-between py-4"><dt class="text-sm text-mute">Shipping to {zone}</dt><dd class="mono"><span data-eur={eur}>€{eur}</span></dd></div>
+      ))}
+    </dl>
+    <p class="mt-4 text-sm text-dim">Flat rate per order. Duties outside the EU are paid on delivery.</p>
+  </div>
+  <div class="divide-y divide-line border-y border-line lg:col-span-8">
     {
-      ([['Poland', settings.shipping_zones.PL], ['European Union', settings.shipping_zones.EU], ['Worldwide', settings.shipping_zones.WORLD]] as const).map(([zone, eur]) => (
-        <div class="bg-ink p-6">
-          <p class="text-sm text-mute">{zone}</p>
-          <p class="mono mt-2 text-2xl"><span data-eur={eur}>€{eur}</span></p>
-          <p class="mt-1 text-xs text-dim">flat rate per order</p>
-        </div>
+      faq.map(([q, a]) => (
+        <details class="group py-5">
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-6 text-lg font-semibold">
+            {q}
+            <span class="shrink-0 text-mute transition-transform duration-300 group-open:rotate-45"><Icon name="plus" size={20} /></span>
+          </summary>
+          <p class="mt-3 max-w-[62ch] leading-relaxed text-mute">{a}</p>
+        </details>
       ))
     }
   </div>
 </section>
 
-<section class="border-t border-line bg-ink-2">
-  <div class="wrap grid gap-12 py-24 md:py-32 lg:grid-cols-[0.8fr_1.2fr]">
-    <h2 class="reveal display-md text-[clamp(2rem,4vw,3.4rem)]">Questions we get every week</h2>
-    <div class="divide-y divide-line border-y border-line">
-      {
-        faq.map(([q, a]) => (
-          <details class="group py-5">
-            <summary class="flex cursor-pointer list-none items-center justify-between gap-6 text-lg font-semibold">
-              {q}
-              <span class="shrink-0 text-mute transition-transform duration-300 group-open:rotate-45"><Icon name="plus" size={20} /></span>
-            </summary>
-            <p class="mt-3 max-w-[60ch] leading-relaxed text-mute">{a}</p>
-          </details>
-        ))
-      }
+<!-- close: the WhatsApp path for everyone still unsure -->
+<section class="surface-label">
+  <div class="wrap grid items-center gap-8 py-16 md:grid-cols-12 md:py-20">
+    <div class="md:col-span-8">
+      <h2 class="display text-[clamp(2.2rem,4.4vw,3.8rem)]">Not sure what you have? Send a photo of your shaft.</h2>
+      <p class="mt-4 max-w-[54ch] text-[#5d5d58]">The label, the OE number or just the old part on the floor. We reply with the right shaft or a quote for a custom build.</p>
     </div>
-  </div>
-</section>
-
-<section class="wrap pt-24 md:pt-32">
-  <div class="reveal grid items-center gap-10 rounded-[2px] border border-line p-8 md:grid-cols-[1fr_auto] md:p-14">
-    <div>
-      <h2 class="display-md text-[clamp(1.8rem,3.4vw,2.8rem)]">Send us your OE number</h2>
-      <p class="mt-4 max-w-[52ch] text-mute">A photo of the label or the old shaft is enough. We reply with the right part or a quote for a custom build.</p>
-    </div>
-    <div class="flex flex-col items-start gap-3">
-      <a href={waLink('Hi Cardanic, I need a driveshaft for my car. OE number: ')} class="btn btn-primary" rel="noopener"><Icon name="whatsapp" /> Message on WhatsApp</a>
-      <a href={`mailto:${CONTACT.email}`} class="text-sm text-mute underline decoration-line-strong underline-offset-4 hover:text-bone">{CONTACT.email}</a>
+    <div class="flex flex-col items-start gap-3 md:col-span-4 md:items-end">
+      <a href={waLink('Hi Cardanic, here is a photo of my driveshaft. My car: ')} class="btn btn-dark h-14 px-7 text-base" rel="noopener"><Icon name="whatsapp" /> Message us on WhatsApp</a>
+      <a href={`mailto:${CONTACT.email}`} class="text-sm text-[#5d5d58] underline underline-offset-4 hover:text-ink">or email {CONTACT.email}</a>
     </div>
   </div>
 </section>

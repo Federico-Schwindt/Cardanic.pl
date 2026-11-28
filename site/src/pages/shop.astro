@@ -4,12 +4,17 @@ import ProductCard from '../components/shop/ProductCard.astro';
 import Icon from '../components/ui/Icon.astro';
 import { getCatalog } from '../lib/catalog.ts';
 import { CATEGORY_LABEL } from '../lib/format.ts';
+import { url, waLink, CONTACT } from '../lib/url.ts';
+import { vehicleText } from '../lib/delivery.ts';
 
 const { products, vehicles } = await getCatalog();
 const vBySlug = new Map(vehicles.map((v) => [v.slug, v]));
 const makes = [...new Set(vehicles.map((v) => v.make))].sort();
 const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const cats = Object.entries(CATEGORY_LABEL);
+const cars = vehicles.map((v) => ({ slug: v.slug, make: v.make, label: vehicleText(v), short: `${v.model}${v.generation ? ` ${v.generation}` : ''}${v.years ? ` (${v.years})` : ''}` }));
+const data = { cars, cats: CATEGORY_LABEL, wa: CONTACT.whatsapp, custom: url('custom'), names: Object.fromEntries(products.map((p) => [p.slug, p.name])) };
+const n = products.length;
 ---
 
 <Base title="Shop" description="Upgraded 1000HP+ driveshafts, Cardanic PU center supports, JXB Performance carriers, components and services.">
@@ -18,46 +23,88 @@ const cats = Object.entries(CATEGORY_LABEL);
     <p class="mt-4 max-w-[52ch] text-mute">Search by OE number, filter by car, or open the configurator for a shaft built to your measurements.</p>
   </section>
 
-  <section class="sticky top-[64px] z-30 mt-10 border-y border-line bg-ink/90 backdrop-blur-md md:top-[72px]">
-    <form class="wrap grid gap-3 py-4 md:grid-cols-[1.6fr_1fr_1fr_1fr] md:items-end" data-filters onsubmit="return false">
-      <div class="field">
-        <label for="f-q">Search or OE number</label>
-        <div class="relative">
-          <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-dim"><Icon name="search" size={16} /></span>
-          <input id="f-q" name="q" class="input pl-9" placeholder="RS3 8Y, 26108834586, flex disc..." autocomplete="off" />
+  <section class="mt-10 border-y border-line bg-ink/90 md:sticky md:top-[72px] md:z-30 md:backdrop-blur-md">
+    <form class="wrap py-4" data-filters onsubmit="return false">
+      <div class="flex items-end gap-3 md:grid md:grid-cols-[minmax(0,1.5fr)_repeat(4,minmax(0,1fr))]">
+        <div class="field min-w-0 flex-1">
+          <label for="f-q">Search or OE number</label>
+          <div class="relative">
+            <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-dim"><Icon name="search" size={16} /></span>
+            <input id="f-q" name="q" type="search" class="input pl-9" placeholder="RS3 8Y, 26108834586, flex disc..." autocomplete="off" enterkeyhint="search" />
+          </div>
+        </div>
+        <button type="button" class="btn btn-ghost h-[2.875rem] shrink-0 px-4 text-sm md:hidden" data-sheet-open aria-controls="filter-sheet" aria-expanded="false">
+          <span>Filters <span class="mono text-xs text-mute" data-filter-n>(0)</span></span>
+        </button>
+
+        <div
+          id="filter-sheet"
+          data-sheet
+          role="group"
+          aria-label="Filters"
+          class="md:contents max-md:invisible max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-50 max-md:grid max-md:max-h-[85dvh] max-md:translate-y-full max-md:gap-4 max-md:overflow-y-auto max-md:border-t max-md:border-line-strong max-md:bg-ink-2 max-md:px-5 max-md:pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-md:pt-4 max-md:transition-[transform,visibility] max-md:duration-300 max-md:data-[open]:visible max-md:data-[open]:translate-y-0"
+        >
+          <div class="flex items-center justify-between md:hidden">
+            <p class="display-md text-lg">Filters</p>
+            <button type="button" class="inline-flex h-10 w-10 items-center justify-center text-mute hover:text-bone" data-sheet-close aria-label="Close filters"><Icon name="x" size={22} /></button>
+          </div>
+          <div class="field">
+            <label for="f-make">Make</label>
+            <select id="f-make" name="make" class="input">
+              <option value="">All makes</option>
+              {makes.map((m) => <option value={m}>{m}</option>)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-vehicle">Car</label>
+            <select id="f-vehicle" name="vehicle" class="input">
+              <option value="">All cars</option>
+              {
+                makes.map((m) => (
+                  <optgroup label={m}>
+                    {cars
+                      .filter((c) => c.make === m)
+                      .map((c) => (
+                        <option value={c.slug}>{c.label}</option>
+                      ))}
+                  </optgroup>
+                ))
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-cat">Category</label>
+            <select id="f-cat" name="category" class="input">
+              <option value="">All parts</option>
+              {cats.map(([k, v]) => <option value={k}>{v}</option>)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-hp">Power rating</label>
+            <select id="f-hp" name="hp" class="input">
+              <option value="">Any</option>
+              <option value="800">800HP+</option>
+              <option value="1000">1000HP+</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-[1fr_2fr] gap-2 pt-1 md:hidden">
+            <button type="button" class="btn btn-ghost" data-clear-sheet>Clear all</button>
+            <button type="button" class="btn btn-primary" data-sheet-close><span>Show <span data-sheet-count>{n}</span> <span data-sheet-word>parts</span></span></button>
+          </div>
         </div>
       </div>
-      <div class="field">
-        <label for="f-make">Make</label>
-        <select id="f-make" name="make" class="input">
-          <option value="">All makes</option>
-          {makes.map((m) => <option value={m}>{m}</option>)}
-        </select>
-      </div>
-      <div class="field">
-        <label for="f-cat">Category</label>
-        <select id="f-cat" name="category" class="input">
-          <option value="">All parts</option>
-          {cats.map(([k, v]) => <option value={k}>{v}</option>)}
-        </select>
-      </div>
-      <div class="field">
-        <label for="f-hp">Power rating</label>
-        <select id="f-hp" name="hp" class="input">
-          <option value="">Any</option>
-          <option value="800">800HP+</option>
-          <option value="1000">1000HP+</option>
-        </select>
-      </div>
-      <input type="hidden" name="vehicle" />
     </form>
   </section>
+  <div class="fixed inset-0 z-[45] hidden bg-ink/70 md:hidden" data-sheet-backdrop></div>
 
-  <section class="wrap py-12">
-    <div class="flex items-baseline justify-between">
-      <p class="text-sm text-mute"><span data-count>{products.length}</span> parts</p>
+  <section class="wrap py-10 md:py-12">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <p class="text-sm text-mute" aria-live="polite"><span data-count>{n}</span> <span data-count-word>parts</span></p>
       <button type="button" class="hidden text-sm text-mute underline decoration-line-strong underline-offset-4 hover:text-bone" data-clear>Clear filters</button>
     </div>
+    <div class="mt-3 flex flex-wrap gap-2 empty:hidden" data-chips></div>
+    <div class="mt-4 hidden rounded-[2px] border border-ok/30 bg-ok/10 px-4 py-3 text-sm" data-oe-msg role="status"></div>
+
     <div class="mt-8 grid grid-cols-2 gap-x-4 gap-y-12 md:grid-cols-3 md:gap-x-6 xl:grid-cols-4" data-grid>
       {
         products.map((p) => {
@@ -66,11 +113,13 @@ const cats = Object.entries(CATEGORY_LABEL);
           return (
             <div
               data-item
+              data-slug={p.slug}
               data-cat={p.category}
               data-makes={[...new Set(vs.map((v) => v!.make))].join('|')}
               data-vehicles={p.fitments.join('|')}
               data-hp={p.power_rating_hp ?? 0}
               data-oe={p.oe_numbers.map(norm).join('|')}
+              data-oe-raw={p.oe_numbers.join('|')}
               data-hay={hay}
             >
               <ProductCard product={p} sizes="(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw" />
@@ -79,43 +128,115 @@ const cats = Object.entries(CATEGORY_LABEL);
         })
       }
     </div>
-    <div class="hidden py-24 text-center" data-empty>
-      <p class="display-md text-2xl">No part matches that yet.</p>
-      <p class="mx-auto mt-3 max-w-[44ch] text-mute">Most shafts are built to order. Send us the OE number or build it in the configurator.</p>
-      <div class="mt-8 flex justify-center gap-3">
-        <a class="btn btn-primary" href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/custom`}>Build custom</a>
-        <a class="btn btn-ghost" href="https://wa.me/48669111317" rel="noopener">Ask on WhatsApp</a>
+    <div class="hidden py-20 text-center md:py-24" data-empty>
+      <p class="display-md text-2xl" data-empty-title>No part matches that yet.</p>
+      <p class="mx-auto mt-3 max-w-[48ch] text-mute" data-empty-text>Most shafts are built to order. Send us the OE number or build it in the configurator.</p>
+      <div class="mt-8 flex flex-wrap justify-center gap-3">
+        <a class="btn btn-primary" href={waLink('Hi Cardanic, I could not find my part in the shop: ')} target="_blank" rel="noopener" data-empty-wa><Icon name="whatsapp" size={18} /> <span data-empty-wa-label>Ask on WhatsApp</span></a>
+        <a class="btn btn-ghost" href={url('custom')}>Configure a custom shaft</a>
       </div>
     </div>
   </section>
+  <script type="application/json" id="shop-data" set:html={JSON.stringify(data).replace(/</g, String.fromCharCode(92) + 'u003c')} />
 </Base>
 
 <script>
+  import { $vehicle, saveVehicle, validVehicle } from '../stores/prefs.ts';
+  import { isOeLike, normOe } from '../lib/delivery.ts';
+
+  type Car = { slug: string; make: string; label: string; short: string };
+  const DATA = JSON.parse(document.getElementById('shop-data')!.textContent!) as { cars: Car[]; cats: Record<string, string>; wa: string; custom: string; names: Record<string, string> };
+  const carBy = new Map(DATA.cars.map((c) => [c.slug, c]));
+  const wa = (text: string) => `${DATA.wa}?text=${encodeURIComponent(text)}`;
+
   const form = document.querySelector<HTMLFormElement>('[data-filters]')!;
+  const field = <T extends HTMLElement = HTMLSelectElement>(name: string) => form.elements.namedItem(name) as unknown as T;
+  const q$ = field<HTMLInputElement>('q');
+  const make$ = field('make');
+  const vehicle$ = field('vehicle');
   const items = [...document.querySelectorAll<HTMLElement>('[data-item]')];
-  const count = document.querySelector('[data-count]')!;
-  const empty = document.querySelector('[data-empty]')!;
-  const clear = document.querySelector<HTMLElement>('[data-clear]')!;
-  const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+  const count = $('[data-count]');
+  const countWord = $('[data-count-word]');
+  const sheetCount = $('[data-sheet-count]');
+  const sheetWord = $('[data-sheet-word]');
+  const filterN = $('[data-filter-n]');
+  const chips = $('[data-chips]');
+  const oeMsg = $('[data-oe-msg]');
+  const empty = $('[data-empty]');
+  const emptyTitle = $('[data-empty-title]');
+  const emptyText = $('[data-empty-text]');
+  const emptyWa = $<HTMLAnchorElement>('[data-empty-wa]');
+  const emptyWaLabel = $('[data-empty-wa-label]');
+  const clear = $('[data-clear]');
+  const sheet = $('[data-sheet]');
+  const backdrop = $('[data-sheet-backdrop]');
+  const openBtn = $('[data-sheet-open]');
+  const mobile = matchMedia('(max-width: 767.98px)');
+
   const params = new URLSearchParams(location.search);
   for (const k of ['q', 'make', 'category', 'hp', 'vehicle']) {
     const el = form.elements.namedItem(k) as HTMLInputElement | null;
     if (el && params.get(k)) el.value = params.get(k)!;
+  }
+  // A vehicle from the URL (home finder, fitment check) implies its make.
+  const fromUrl = carBy.get(vehicle$.value);
+  if (fromUrl) {
+    make$.value = fromUrl.make;
+    saveVehicle({ slug: fromUrl.slug, label: fromUrl.label });
+  } else vehicle$.value = '';
+
+  const optionsHtml = (m: string) => {
+    const groups = m ? [m] : [...new Set(DATA.cars.map((c) => c.make))];
+    return (
+      `<option value="">${m ? `All ${m} cars` : 'All cars'}</option>` +
+      groups
+        .map((g) => {
+          const opts = DATA.cars
+            .filter((c) => c.make === g)
+            .map((c) => `<option value="${c.slug}">${m ? c.short : c.label}</option>`)
+            .join('');
+          return m ? opts : `<optgroup label="${g}">${opts}</optgroup>`;
+        })
+        .join('')
+    );
+  };
+  const syncVehicleOptions = () => {
+    const keep = vehicle$.value;
+    vehicle$.innerHTML = optionsHtml(make$.value);
+    vehicle$.value = carBy.get(keep)?.make === make$.value || !make$.value ? keep : '';
+  };
+  syncVehicleOptions();
+
+  const plural = (n: number) => (n === 1 ? 'part' : 'parts');
+  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const X = '<svg width="12" height="12" viewBox="0 0 256 256" aria-hidden="true"><path fill="currentColor" d="M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128 50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z"/></svg>';
+
+  function chip(label: string, clearKeys: string, change?: string) {
+    return `<span class="inline-flex items-center gap-1 rounded-[2px] border border-line-strong bg-ink-3 py-1 pl-3 pr-1 text-[0.8rem]">
+      <span>${label}</span>
+      ${change ? `<span class="text-dim">·</span><button type="button" class="px-1 text-mute underline decoration-line-strong underline-offset-4 hover:text-bone" data-change="${change}">change</button>` : ''}
+      <button type="button" class="inline-flex h-7 w-7 items-center justify-center text-mute hover:text-bone" data-unset="${clearKeys}" aria-label="Remove filter: ${label.replace(/<[^>]+>/g, '')}">${X}</button>
+    </span>`;
   }
 
   function apply() {
     const f = new FormData(form);
     const q = String(f.get('q') ?? '').trim();
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const nq = norm(q);
+    const nq = normOe(q);
+    const oeQuery = isOeLike(q);
     const make = String(f.get('make') ?? '');
     const cat = String(f.get('category') ?? '');
     const hp = Number(f.get('hp') || 0);
     const vehicle = String(f.get('vehicle') ?? '');
     let n = 0;
+    const exact: string[] = [];
+    const partial: string[] = [];
     for (const el of items) {
       const d = el.dataset;
-      const oeHit = nq.length >= 4 && d.oe!.split('|').some((o) => o && o.includes(nq));
+      const oes = d.oe!.split('|').filter(Boolean);
+      const oeHit = nq.length >= 4 && oes.some((o) => o.includes(nq));
       const textHit = words.every((w) => d.hay!.includes(w));
       const ok =
         (!q || oeHit || textHit) &&
@@ -124,25 +245,132 @@ const cats = Object.entries(CATEGORY_LABEL);
         (!hp || Number(d.hp) >= hp) &&
         (!vehicle || d.vehicles!.split('|').includes(vehicle));
       el.hidden = !ok;
-      if (ok) n++;
+      if (ok) {
+        n++;
+        if (oeQuery && oes.includes(nq)) exact.push(d.slug!);
+        else if (oeQuery && oeHit) partial.push(d.slug!);
+      }
     }
-    count.textContent = String(n);
+    count.textContent = sheetCount.textContent = String(n);
+    countWord.textContent = sheetWord.textContent = plural(n);
+
+    // OE result states
+    if (oeQuery && (exact.length || partial.length)) {
+      const hits = exact.length ? exact : partial;
+      const what = hits.length === 1 ? DATA.names[hits[0]!] : `${hits.length} parts`;
+      oeMsg.innerHTML = `<strong class="font-semibold text-ok">${exact.length ? 'Exact OE match.' : 'Partial OE match.'}</strong> OE <span class="mono">${esc(q)}</span> is listed for ${esc(what!)}.`;
+      oeMsg.classList.remove('hidden');
+    } else oeMsg.classList.add('hidden');
+
     empty.classList.toggle('hidden', n > 0);
+    if (n === 0) {
+      if (oeQuery) {
+        emptyTitle.textContent = 'We can build it.';
+        emptyText.textContent = `No listed part matches OE ${q} yet. Send the OE on WhatsApp or configure a custom shaft.`;
+        emptyWaLabel.textContent = 'Send the OE on WhatsApp';
+        emptyWa.href = wa(`Hi Cardanic, can you build a shaft for OE ${q}?`);
+      } else {
+        const car = carBy.get(vehicle);
+        emptyTitle.textContent = 'No part matches that yet.';
+        emptyText.textContent = car
+          ? `Nothing listed for the ${car.label} with these filters. Most shafts are built to order: send us the OE number or configure a custom shaft.`
+          : 'Most shafts are built to order. Send us the OE number or configure a custom shaft.';
+        emptyWaLabel.textContent = 'Ask on WhatsApp';
+        emptyWa.href = wa(car ? `Hi Cardanic, do you build a shaft for my ${car.label}?` : `Hi Cardanic, I could not find my part in the shop${q ? ` (${q})` : ''}: `);
+      }
+    }
+
+    // Active filter chips (desktop and mobile)
+    const car = carBy.get(vehicle);
+    const out: string[] = [];
+    if (car) out.push(chip(`Parts for ${esc(car.label)}`, 'vehicle,make', 'vehicle'));
+    else if (make) out.push(chip(`Parts for ${esc(make)}`, 'make', 'make'));
+    if (q) out.push(chip(oeQuery ? `OE <span class="mono">${esc(q)}</span>` : `Search: ${esc(q)}`, 'q'));
+    if (cat) out.push(chip(esc(DATA.cats[cat] ?? cat), 'category'));
+    if (hp) out.push(chip(`${hp}HP+`, 'hp'));
+    const saved = validVehicle($vehicle.get());
+    if (!car && !oeQuery && saved && carBy.has(saved.slug) && (!make || carBy.get(saved.slug)!.make === make)) {
+      out.push(
+        `<button type="button" class="inline-flex items-center gap-2 rounded-[2px] border border-signal/50 bg-signal/10 px-3 py-1.5 text-[0.8rem] text-bone hover:border-signal" data-use-saved>Show parts for your ${esc(saved.label)}</button>`,
+      );
+    }
+    chips.innerHTML = out.join('');
+
+    const nFilters = [make || vehicle ? 1 : 0, cat ? 1 : 0, hp ? 1 : 0].reduce((a, b) => a + b, 0);
+    filterN.textContent = `(${nFilters})`;
     const active = [...f.entries()].some(([, v]) => String(v));
     clear.classList.toggle('hidden', !active);
-    const url = new URL(location.href);
-    for (const [k, v] of f.entries()) v ? url.searchParams.set(k, String(v)) : url.searchParams.delete(k);
-    history.replaceState(null, '', url);
+    const u = new URL(location.href);
+    for (const [k, v] of f.entries()) v ? u.searchParams.set(k, String(v)) : u.searchParams.delete(k);
+    history.replaceState(null, '', u);
   }
-  form.addEventListener('input', apply);
-  form.addEventListener('change', (e) => {
-    if ((e.target as HTMLElement).id === 'f-make') (form.elements.namedItem('vehicle') as HTMLInputElement).value = '';
-    apply();
-  });
-  clear.addEventListener('click', () => {
+
+  // Mobile filter sheet
+  const setSheet = (open: boolean) => {
+    sheet.toggleAttribute('data-open', open);
+    backdrop.classList.toggle('hidden', !open);
+    openBtn.setAttribute('aria-expanded', String(open));
+    document.documentElement.toggleAttribute('data-sheet-open', open);
+    document.documentElement.style.overflow = open ? 'hidden' : '';
+    if (open) (sheet.querySelector('select') as HTMLElement | null)?.focus();
+    else if (mobile.matches) openBtn.focus();
+  };
+  openBtn.addEventListener('click', () => setSheet(true));
+  backdrop.addEventListener('click', () => setSheet(false));
+  sheet.querySelectorAll('[data-sheet-close]').forEach((b) => b.addEventListener('click', () => setSheet(false)));
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && sheet.hasAttribute('data-open') && setSheet(false));
+  mobile.addEventListener('change', (e) => !e.matches && sheet.hasAttribute('data-open') && setSheet(false));
+
+  const reset = () => {
     form.reset();
-    (form.elements.namedItem('vehicle') as HTMLInputElement).value = '';
+    make$.value = '';
+    syncVehicleOptions();
+    vehicle$.value = '';
+    apply();
+  };
+
+  chips.addEventListener('click', (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-unset],[data-change],[data-use-saved]');
+    if (!t) return;
+    if (t.dataset.unset) {
+      for (const k of t.dataset.unset.split(',')) (form.elements.namedItem(k) as HTMLInputElement).value = '';
+      syncVehicleOptions();
+      apply();
+    } else if (t.dataset.change) {
+      const el = form.elements.namedItem(t.dataset.change) as HTMLElement;
+      if (mobile.matches) setSheet(true);
+      el.focus();
+    } else if (t.hasAttribute('data-use-saved')) {
+      const saved = validVehicle($vehicle.get());
+      const c = saved && carBy.get(saved.slug);
+      if (!c) return;
+      make$.value = c.make;
+      syncVehicleOptions();
+      vehicle$.value = c.slug;
+      apply();
+    }
+  });
+
+  form.addEventListener('input', (e) => {
+    if ((e.target as HTMLElement).tagName === 'INPUT') apply();
+  });
+  form.addEventListener('change', (e) => {
+    const id = (e.target as HTMLElement).id;
+    if (id === 'f-make') syncVehicleOptions();
+    if (id === 'f-vehicle') {
+      const c = carBy.get(vehicle$.value);
+      if (c) {
+        if (make$.value !== c.make) {
+          make$.value = c.make;
+          syncVehicleOptions();
+          vehicle$.value = c.slug;
+        }
+        saveVehicle({ slug: c.slug, label: c.label });
+      }
+    }
     apply();
   });
+  clear.addEventListener('click', reset);
+  $('[data-clear-sheet]').addEventListener('click', reset);
   apply();
 </script>

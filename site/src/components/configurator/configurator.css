@@ -1,0 +1,164 @@
+/* Configurator-only styles. Tokens come from the global @theme (CSS variables). */
+
+.cfg-stage-bg {
+  background:
+    radial-gradient(70% 60% at 50% 42%, rgb(255 255 255 / 0.045), transparent 70%),
+    radial-gradient(40% 30% at 50% 78%, rgb(255 91 20 / 0.05), transparent 70%),
+    #0c0c0e;
+}
+
+.cfg-panel {
+  scroll-margin-top: calc(4rem + 40vh);
+}
+@media (min-width: 1024px) {
+  .cfg-panel {
+    scroll-margin-top: 72px;
+  }
+}
+
+/* range: thin track, filled up to the value (--p), square chamfered thumb */
+.cfg-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 22px;
+  background: transparent;
+  cursor: pointer;
+}
+.cfg-range::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(to right, var(--color-signal) 0 var(--p, 0%), rgb(236 236 232 / 0.14) var(--p, 0%) 100%);
+}
+.cfg-range::-moz-range-track {
+  height: 3px;
+  background: rgb(236 236 232 / 0.14);
+}
+.cfg-range::-moz-range-progress {
+  height: 3px;
+  background: var(--color-signal);
+}
+.cfg-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6.5px;
+  border-radius: 2px;
+  background: var(--color-bone);
+  border: 3px solid var(--color-ink);
+  box-shadow: 0 0 0 1px var(--color-signal);
+  transition: transform 0.15s;
+}
+.cfg-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--color-bone);
+  border: 3px solid var(--color-ink);
+  box-shadow: 0 0 0 1px var(--color-signal);
+}
+.cfg-range:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+.cfg-range:focus-visible {
+  outline: none;
+}
+.cfg-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--color-signal), 0 0 0 5px rgb(255 91 20 / 0.25);
+}
+.cfg-range-unset::-webkit-slider-thumb {
+  background: var(--color-dim);
+  box-shadow: 0 0 0 1px var(--color-line-strong);
+}
+
+/* hotspot labels positioned by the 3D scene */
+.cfg-hot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: opacity 0.25s;
+  will-change: transform;
+  white-space: nowrap;
+}
+.cfg-hot-dot {
+  width: 9px;
+  height: 9px;
+  margin-left: -4.5px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: var(--color-signal);
+  box-shadow: 0 0 0 3px rgb(255 91 20 / 0.25);
+}
+.cfg-hot-body {
+  display: grid;
+  gap: 1px;
+  margin-top: -36px;
+  padding: 4px 8px 5px;
+  border-left: 1px solid var(--color-signal);
+  background: rgb(11 11 12 / 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.cfg-hot-cap {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-mute);
+}
+.cfg-hot-val {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-bone);
+}
+@media (max-width: 639px) {
+  .cfg-hot-body {
+    display: none;
+  }
+}
+
+/* step tab rail */
+.cfg-tabs {
+  scrollbar-width: none;
+}
+.cfg-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cfg-step-in {
+    animation: cfg-step-in 0.42s var(--ease-out-expo) both;
+  }
+  .cfg-arc {
+    transition: stroke-dashoffset 0.5s var(--ease-out-expo), stroke 0.3s;
+  }
+  .cfg-bar {
+    transition: width 0.45s var(--ease-out-expo), background-color 0.3s;
+  }
+  .cfg-card:not(:disabled):active {
+    transform: translateY(1px);
+  }
+  .cfg-shimmer {
+    animation: cfg-shimmer 1.6s ease-in-out infinite;
+  }
+}
+@keyframes cfg-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes cfg-shimmer {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}

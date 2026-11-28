@@ -1,0 +1,72 @@
+{
+ "size": [
+  2400,
+  900
+ ],
+ "layers": [
+  {
+   "key": "flex",
+   "label": "Flex disc + 3-arm flange",
+   "file": "img/anatomy/layer_0.png",
+   "hotspot": [
+    0.0734,
+    0.4125
+   ],
+   "center_m": -0.0478
+  },
+  {
+   "key": "front_tube",
+   "label": "Front tube, swaged ends",
+   "file": "img/anatomy/layer_1.png",
+   "hotspot": [
+    0.2751,
+    0.4559
+   ],
+   "center_m": 0.3112
+  },
+  {
+   "key": "carrier",
+   "label": "Boot, carrier bearing, bracket",
+   "file": "img/anatomy/layer_2.png",
+   "hotspot": [
+    0.4406,
+    0.377
+   ],
+   "center_m": 0.6058
+  },
+  {
+   "key": "ujoint",
+   "label": "Centre U-joint",
+   "file": "img/anatomy/layer_3.png",
+   "hotspot": [
+    0.521,
+    0.4263
+   ],
+   "center_m": 0.7488
+  },
+  {
+   "key": "rear_tube",
+   "label": "Rear tube + Cardanic label",
+   "file": "img/anatomy/layer_4.png",
+   "hotspot": [
+    0.7246,
+    0.4388
+   ],
+   "center_m": 1.1113
+  },
+  {
+   "key": "rear_joint",
+   "label": "Rear U-joint + 4-arm flange",
+   "file": "img/anatomy/layer_5.png",
+   "hotspot": [
+    0.9078,
+    0.4159
+   ],
+   "center_m": 1.4374
+  }
+ ],
+ "axis": [
+  0.5617977604269981,
+  -0.0
+ ]
+}
