@@ -136,6 +136,8 @@ PARTS = {
     'center_bearing_flex': module_part('center', 'center_bearing_flex'),
     'center_bearing_dc': module_part('center', 'center_bearing_dc'),
     'carrier_oem': module_part('carriers', 'carrier_oem', up_y=True),
+    'carrier_pu': module_part('carriers', 'carrier_pu', up_y=True),
+    'carrier_jxb': module_part('carriers', 'carrier_jxb', up_y=True),
 }
 
 

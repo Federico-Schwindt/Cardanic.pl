@@ -35,6 +35,10 @@ GLTF = {
     'rubber_disc': ((0.040, 0.040, 0.042), 0.0, 0.78, 0.0),
     'support_bush': ((0.020, 0.020, 0.021), 0.0, 0.6, 0.0),
     'support_bracket': ((0.62, 0.63, 0.64), 1.0, 0.3, 0.0),
+    'billet_aluminium': ((0.80, 0.81, 0.83), 1.0, 0.3, 0.0),
+    'anodized_black': ((0.030, 0.031, 0.035), 0.55, 0.34, 0.1),
+    'pu_orange': ((0.69, 0.10, 0.004), 0.0, 0.4, 0.3),
+    'insert_black': ((0.012, 0.012, 0.014), 0.0, 0.62, 0.0),
 }
 
 # preview look (Cycles), close to the configurator's physical materials
@@ -55,6 +59,10 @@ PREVIEW = {
     'rubber_disc': dict(base=(0.03, 0.03, 0.032), metal=0.0, rough=0.72, bump=(0.1, 2500.0)),
     'support_bush': dict(base=(0.02, 0.02, 0.021), metal=0.0, rough=0.6),
     'support_bracket': dict(base=(0.62, 0.63, 0.64), metal=1.0, rough=0.3),
+    'billet_aluminium': dict(base=(0.80, 0.81, 0.83), metal=1.0, rough=0.28, aniso=0.5),
+    'anodized_black': dict(base=(0.030, 0.031, 0.035), metal=0.55, rough=0.34, coat=0.12, coat_rough=0.4),
+    'pu_orange': dict(base=(0.69, 0.10, 0.004), metal=0.0, rough=0.4, coat=0.3, coat_rough=0.3),
+    'insert_black': dict(base=(0.012, 0.012, 0.014), metal=0.0, rough=0.62),
 }
 
 

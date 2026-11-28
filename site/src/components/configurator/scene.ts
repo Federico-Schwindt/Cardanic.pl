@@ -15,9 +15,11 @@
  *  - materials are matched by name (paint_*, steel_machined, steel_faced, steel_cup, steel_black_oxide,
  *    zinc_*, rubber*, support_bush, support_bracket) and replaced with the viewer's physical materials.
  *  - center_bearing.glb also carries bearing_at_mm (bearing station from the front weld). The carrier around that
- *    bearing (OEM stamped bracket, Cardanic PU billet, JXB anodised) is built here at its real size, independent of
- *    the joint series; support_bracket / support_bush meshes in older files are hidden. The OEM carrier comes from
- *    carrier_oem.glb when present (bearing centre at the origin, modelled round a 34 mm seat, scaled to the bearing).
+ *    bearing (OEM stamped bracket, Cardanic PU billet, JXB anodised) is placed here at its real size, independent
+ *    of the joint series; support_bracket / support_bush meshes in older files are hidden. It comes from
+ *    carrier_oem.glb, carrier_pu.glb or carrier_jxb.glb (bearing centre at the origin, modelled round a 34 mm seat,
+ *    scaled to the bearing; billet_aluminium, anodized_black, pu_orange and insert_black take the finish the options
+ *    ask for).
  * Option-driven interfaces are generated around the GLB joint cores by interfaces3d.ts: the CV bolt circle (race,
  * holes, bolts), the slip-yoke barrel with its internal splines, and the in-tube slip (sleeve, boot, stub) with its
  * travel. Bearing caps carry exporter UVs and get the maker's mark as a normal map.
@@ -94,7 +96,9 @@ type PartFile =
   | 'center_bearing_cv'
   | 'center_bearing_flex'
   | 'center_bearing_dc'
-  | 'carrier_oem';
+  | 'carrier_oem'
+  | 'carrier_pu'
+  | 'carrier_jxb';
 type Measured = {
   root: THREE.Object3D;
   len: number;
@@ -2063,17 +2067,32 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
   }
 
   /**
-   * OEM carrier from carrier_oem.glb (modelled round a 34 mm bearing seat, bearing centre at the origin), scaled to
-   * the bearing it sits on; the pressed-steel bracket gets the e-coat black instead of the forging paint.
+   * Carrier from its GLB (carrier_oem, carrier_pu, carrier_jxb: modelled round a 34 mm bearing seat, bearing centre
+   * at the origin), scaled to the bearing it sits on. The finish follows the options: the pressed-steel OEM bracket
+   * gets the e-coat black instead of the forging paint, the billet housings are bare, anodised or powder coated in
+   * the accent, the PU insert takes the colour of its hardness. The JXB's laser etching is laid over its front face.
    */
-  function glbCarrier(g: Measured, rb: number) {
+  function glbCarrier(g: Measured, rb: number, support: SupportType | undefined, accent: boolean) {
     const obj = g.root.clone(true);
+    const jxb = support === 'jxb';
     obj.traverse((o) => {
       const mm = o as THREE.Mesh;
-      if (mm.isMesh && /^paint/i.test(String(mm.userData.glbMaterial ?? ''))) mm.material = M.bracket;
+      if (!mm.isMesh) return;
+      const name = String(mm.userData.glbMaterial ?? '').toLowerCase();
+      if (name.startsWith('paint')) mm.material = M.bracket;
+      else if (name === 'billet_aluminium' || name === 'anodized_black') mm.material = accent ? M.accent : jxb ? M.anodized : M.billetBare;
+      else if (name === 'pu_orange') mm.material = supportMat(M, support);
+      else if (name === 'insert_black') mm.material = M.insert;
     });
     const w = new THREE.Group();
     w.add(obj);
+    if (jxb && etchTex) {
+      const mat = M.etch.clone();
+      mat.map = etchTex;
+      const ring = mesh(new THREE.RingGeometry(49.2 * MM, 56 * MM, 96, 1).rotateY(-Math.PI / 2).translate(-18.06 * MM, 0, 0), mat, false);
+      ring.userData.ownGeometry = ring.userData.ownMaterial = true;
+      w.add(ring);
+    }
     w.scale.setScalar(rb / 34);
     return w;
   }
@@ -2082,12 +2101,12 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     const m = slot.m;
     const s = slot.baseScale.y;
     const oem = support !== 'jxb' && support !== 'cardanic_pu' && support !== 'cardanic_pu95';
-    const g = oem ? lib.get('carrier_oem') : undefined;
+    const g = lib.get(oem ? 'carrier_oem' : support === 'jxb' ? 'carrier_jxb' : 'carrier_pu');
     const sig = `${support}:${accent}:${(((m.bearingR ?? 0.031) * s) / MM).toFixed(1)}:${g ? 'glb' : 'p'}`;
     if (slot.carrier?.sig === sig) return;
     disposeCarrier(slot.carrier);
     const rb = Math.max(34, ((m.bearingR ?? 0.031) * s) / MM + 0.6);
-    const obj = optional('carrier', () => (g ? glbCarrier(g, rb) : buildCarrier(M, support, accent, (m.bearingR ?? 0.031) * s, (m.stubR ?? 0.02) * s, etchTex)));
+    const obj = optional('carrier', () => (g ? glbCarrier(g, rb, support, accent) : buildCarrier(M, support, accent, (m.bearingR ?? 0.031) * s, (m.stubR ?? 0.02) * s, etchTex)));
     if (!obj) {
       slot.carrier = undefined;
       return;

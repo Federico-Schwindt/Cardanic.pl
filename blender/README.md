@@ -24,8 +24,11 @@ Blender. They replaced the SDF/voxel meshes of `export_config_parts.py` (kept fo
   flats with a circular spot face, saddle cut about the bore axis with blended corners, then the machined features
   (bores, mouth chamfers, circlip grooves, flange faces, pilot recess, chamfered bolt holes). Tube (weld) yoke, flange
   yoke (round 4 bolt, 6 bolt DIN style, lobed 4 arm), slip yoke with expansion plug, end yoke, double cardan H-yoke.
-- `flex.py`, `cv.py`, `carriers.py` (written by Codex) - BMW-style guibo end with alternating M10 hardware, CV tube
-  adapter and boot, OEM pressed-steel centre bearing hanger (`carrier_oem`, loaded by the viewer for the OEM option).
+- `flex.py`, `cv.py`, `carriers.py` (the first versions written by Codex) - BMW-style guibo end with alternating M10
+  hardware, CV tube adapter and boot, and the three centre bearing carriers: the OEM pressed-steel hanger
+  (`carrier_oem`), the Cardanic PU unit (`carrier_pu`: billet housing with two slotted tabs, cast PU insert with its
+  lip, trough and collar) and the JXB billet carrier (`carrier_jxb`: split ring with a drilled ear on each side, clamp
+  screws, split insert, stepped boot).
 - `center.py` - centre bearing sections, one per centre joint. All start with the same stub section (swaged stub,
   ribbed boot with clamps, sealed bearing, slingers, nut); then `center_bearing` has the end yoke, U-joint and next
   tube yoke, `center_bearing_cv` a companion flange on the stub with the bolt-on CV (boot, shaft and weld adapter from
@@ -46,7 +49,7 @@ Budgets after `gltfpack -cc -kn -km -ke -kv -vtf -vn 10` (meshopt): desktop part
 Parts: `flex_end`, `ujoint_end_flange` (round 4 bolt), `ujoint_end_flange6`, `ujoint_end_flange_lobed`, `ujoint_end_slip`,
 `ujoint_end_weld` (loose outboard caps), `double_cardan` (CV head, round 4 bolt flange), `double_cardan_flange6`,
 `double_cardan_lobed`, `double_cardan_slip`, `double_cardan_weld`, `cv_end`, `center_bearing`, `center_bearing_cv`,
-`center_bearing_flex`, `center_bearing_dc`, `carrier_oem`.
+`center_bearing_flex`, `center_bearing_dc`, `carrier_oem`, `carrier_pu`, `carrier_jxb`.
 Contract (see the header of `site/src/components/configurator/scene.ts`): metres, axis +X, origin at the tube weld, end
 parts run toward -X, the centre bearing runs +X over `length_mm`; joints are authored as a Spicer 1350 and the viewer
 scales them per series. The root node carries `weld_r_mm` (tube radius at the weld). Every part also exists as
@@ -57,7 +60,9 @@ it goes (root extras, mm from the weld): slip parts carry `barrel_at_mm` / `barr
 from the spline count and diameter), `cv_end` carries `cv_tip_mm`, `can_at_mm`, `boot_r_mm`, `shaft_r_mm`,
 `clamp_at_mm` (outer race with the selected bolt count and pitch circle, can, clamps, bolts with the hardware kit),
 every `center_bearing*` part carries `bearing_at_mm`, `bearing_r_mm`, `stub_r_mm`, `joint_at_mm` (the OEM / Cardanic PU
-/ JXB carrier is built at its real size, independent of the joint series; the OEM one comes from `carrier_oem.glb`,
-modelled round a 34 mm bearing seat with the bearing centre at the origin, scaled to the bearing).
+/ JXB carrier is placed at its real size, independent of the joint series; each comes from its own `carrier_*.glb`,
+modelled round a 34 mm bearing seat with the bearing centre at the origin and scaled to the bearing. Their materials
+`billet_aluminium`, `anodized_black`, `pu_orange` and `insert_black` take the finish the options ask for: bare,
+anodised or accent powder coat, PU 85A or 95A; the JXB laser etching is a texture the viewer lays over its face).
 `center_bearing_cv` also carries the CV stations of `cv_end`, measured back from its second weld: the viewer bolts
 the default 6 x 100 mm race to the companion flange. The in-tube slip is fully procedural.
