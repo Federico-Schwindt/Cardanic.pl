@@ -66,3 +66,26 @@ modelled round a 34 mm bearing seat with the bearing centre at the origin and sc
 anodised or accent powder coat, PU 85A or 95A; the JXB laser etching is a texture the viewer lays over its face).
 `center_bearing_cv` also carries the CV stations of `cv_end`, measured back from its second weld: the viewer bolts
 the default 6 x 100 mm race to the companion flange. The in-tube slip is fully procedural.
+
+## Look of the viewer: welds, balance plates, spin test
+
+Everything the viewer adds round the CAD parts is generated in the browser (no downloads) and tuned in ONE file,
+`site/src/components/configurator/look.ts`. Edit a number, save, and `/custom` shows it.
+
+- `LOOK.weld.steel | chromoly | aluminium` - one weld per tube material: bead `width` and `height`, ripple `pitch` and
+  depth, `dime` (0 = flat MIG ripples, 1 = TIG stacked dimes), `wander` (how hand-made it looks), the bare bead's
+  metal and its own tint, and `heat`: the temper colours a bare tube shows beside the bead, as
+  `[distance from the toe in mm, colour]` stops. Carbon tubes are bonded and keep a smooth collar.
+- `LOOK.balance` - the balance plates spot-welded to every tube run: sizes, thickness, distance from the tube end.
+  Their place round the tube is a stable pseudo-random angle per build, clear of the label and the arrows.
+- `LOOK.spin` - the spin test (gauge button on the stage): picture speed against real rpm, when the motion blur
+  starts and is complete, how many frames it blends, and the whirl of a tube span near its critical speed.
+
+`welds.ts` turns those numbers into geometry and textures (bead, ripple normal map, heat tint, plates) and is covered
+by `site/test/welds.test.ts`; `scene.ts` places them. The shaft and everything welded or bolted to it turn in one
+group; the centre bearing carriers stand still. Surface detail is computed in the shaft's own frame, so it turns with
+the metal. The motion blur costs one framebuffer copy and one blend per frame and needs no extra render pass.
+
+QA close-ups (outside the repo, need the dev server): `node D:/cdn-video/capture/inspect-real.mjs <outDir> [cfg JSON]
+[tag] [rpm]` for welds, plates and a spinning shaft; `node D:/cdn-video/capture/inspect-spin-ui.mjs <outDir>` drives
+the spin test through the UI on a desktop and a phone viewport.

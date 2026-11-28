@@ -24,6 +24,9 @@
  * holes, bolts), the slip-yoke barrel with its internal splines, and the in-tube slip (sleeve, boot, stub) with its
  * travel. Bearing caps carry exporter UVs and get the maker's mark as a normal map.
  * Missing files fall back to procedural stand-ins built below.
+ *
+ * Weld beads, the heat tint of bare tubes and the balance plates come from welds.ts; their sizes and colours, and the
+ * settings of the spin test (the shaft turning at a real rpm, with motion blur and whirl), are edited in look.ts.
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -33,7 +36,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { HorizontalBlurShader } from 'three/addons/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from 'three/addons/shaders/VerticalBlurShader.js';
 import { MM, buildCVInterface, buildInlineSlip, buildSlipBarrel, creased, filleted, latheX, mesh, mmShape, plateGeo, shoulder } from './interfaces3d.ts';
-import { LABELS, type EndFitting, type FlangeType, type JointType, type NormalizedShaft, type SupportType } from '@cardanic/shared';
+import { LOOK, weldStyle, type WeldStyle } from './look.ts';
+import { balanceGeometry, balancePlates, collarGeometry, heatReachMm, heatTint, rippleNormalMap, rippleRepeat, spotWeldNormalMap, weldBeadGeometry } from './welds.ts';
+import { LABELS, criticalSpeedRpm, type EndFitting, type FlangeType, type JointType, type NormalizedShaft, type SupportType } from '@cardanic/shared';
 
 export type SceneOptions = {
   /** Site base path without trailing slash, e.g. "/Cardanic.pl". */
@@ -53,7 +58,13 @@ export type CameraView = FocusTarget | 'free';
 
 export type ShaftScene = {
   update(n: NormalizedShaft): void;
+  /** Idle turntable: the camera circles the shaft. */
   setSpin(on: boolean): void;
+  /**
+   * Spin test: the shaft itself turns at a real speed in rpm (0 stops it). The picture is slowed and motion-blurred
+   * (look.ts, LOOK.spin); near a tube span's critical speed that span bows and whirls. Pauses the idle turntable.
+   */
+  setRpm(rpm: number): void;
   setLabels(on: boolean): void;
   setBottomInset(f: number): void;
   zoom(factor: number): void;
@@ -118,6 +129,9 @@ const STATION_KEYS = ['barrel_at_mm', 'barrel_r_mm', 'cv_tip_mm', 'can_at_mm', '
 type Mats = ReturnType<typeof makeMaterials>;
 
 const BG = 0x0c0c0e;
+const TAU = Math.PI * 2;
+/** Angle round the tube (rad, from +Y toward +Z) that the label and the alignment arrows face. */
+const DECAL_PHASE = 1.22;
 const TILE = 0.0105;
 const isUJ = (j: JointType) => j.startsWith('ujoint_');
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -159,21 +173,70 @@ const brushedTexture = () =>
     false,
   );
 
-const carbonTexture = () =>
-  canvasTexture(128, 128, (c) => {
-    const n = 4;
-    const s = 128 / n;
-    for (let i = 0; i < n; i++)
-      for (let j = 0; j < n; j++) {
-        const horizontal = (i + j) % 4 < 2;
-        const g = horizontal ? c.createLinearGradient(0, j * s, 0, j * s + s) : c.createLinearGradient(i * s, 0, i * s + s, 0);
-        g.addColorStop(0, '#111214');
-        g.addColorStop(0.5, horizontal ? '#232528' : '#1c1e21');
-        g.addColorStop(1, '#111214');
-        c.fillStyle = g;
-        c.fillRect(i * s, j * s, s, s);
-      }
-  });
+/**
+ * 2x2 twill carbon weave, one repeat (4 x 4 tows): the colour with its fibre streaks, and a normal map of the rounded
+ * tows (each float runs over two tows and dives under at its ends). The clear coat on top stays smooth.
+ */
+function carbonTextures(size: number) {
+  const n = 4;
+  const s = size / n;
+  const hgt = new Float32Array(size * size);
+  const shade = new Float32Array(size * size);
+  const streak = (a: number, b: number) => {
+    const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const i = Math.floor(x / s);
+      const j = Math.floor(y / s);
+      const fx = x / s - i;
+      const fy = y / s - j;
+      const k = (i + j) % 4;
+      const horizontal = k < 2;
+      const across = horizontal ? fy : fx;
+      const along = ((k % 2 === 0 ? 0 : 1) + (horizontal ? fx : fy)) / 2;
+      const round = Math.pow(Math.max(0, 1 - (2 * across - 1) * (2 * across - 1)), 0.4);
+      hgt[y * size + x] = round * (0.5 + 0.5 * Math.sin(Math.PI * along));
+      // fibres: fine streaks along the tow, a touch brighter where the tow crowns
+      const fibre = streak(Math.floor(across * 22), horizontal ? j * 7 + 1 : i * 13 + 5);
+      shade[y * size + x] = (horizontal ? 0.088 : 0.068) + 0.03 * round + 0.02 * fibre;
+    }
+  const pixels = (fill: (i: number, x: number, y: number, d: Uint8ClampedArray) => void) => (c: CanvasRenderingContext2D) => {
+    const img = c.createImageData(size, size);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) fill((y * size + x) * 4, x, y, img.data);
+    c.putImageData(img, 0, 0);
+  };
+  const at = (x: number, y: number) => hgt[((y + size) % size) * size + ((x + size) % size)];
+  const color = canvasTexture(
+    size,
+    size,
+    pixels((i, x, y, d) => {
+      const v = shade[y * size + x] * 255;
+      d[i] = v;
+      d[i + 1] = v * 1.02;
+      d[i + 2] = v * 1.08;
+      d[i + 3] = 255;
+    }),
+  );
+  const normal = canvasTexture(
+    size,
+    size,
+    pixels((i, x, y, d) => {
+      const k = size / 90;
+      const hx = (at(x + 1, y) - at(x - 1, y)) * k;
+      const hy = (at(x, y + 1) - at(x, y - 1)) * k;
+      const inv = 1 / Math.hypot(hx, hy, 1);
+      d[i] = (-hx * inv * 0.5 + 0.5) * 255;
+      d[i + 1] = (hy * inv * 0.5 + 0.5) * 255;
+      d[i + 2] = (inv * 0.5 + 0.5) * 255;
+      d[i + 3] = 255;
+    }),
+    false,
+  );
+  color.anisotropy = normal.anisotropy = 8;
+  return { color, normal };
+}
 
 /** Seeded random numbers (stable decals and surface variation between visits). */
 function rng(seed: number) {
@@ -314,61 +377,33 @@ function etchTexture(text: string, rText: number) {
   });
 }
 
-/** Normal map of a MIG weld bead: overlapping crescent ripples along the circumference (u), across the bead (v). */
-function weldRippleTexture() {
-  const W = 2048;
-  const H = 32;
-  const ripples = 72;
-  // seeded jitter: every crescent gets its own spacing, height and fade, like a hand-laid MIG bead
-  const rnd = rng(7);
-  const edges: number[] = [0];
-  for (let i = 1; i < ripples; i++) edges.push((i + (rnd() - 0.5) * 0.55) / ripples);
-  edges.push(1);
-  const amps = edges.map(() => 0.45 + 0.55 * rnd());
-  const h = new Float32Array(W * H);
-  for (let y = 0; y < H; y++) {
-    const v = (y + 0.5) / H - 0.5;
-    for (let x = 0; x < W; x++) {
-      const u = ((x + 0.5) / W + 0.035 * v * v * ripples) % 1;
-      let k = 0;
-      while (k < ripples - 1 && u >= edges[k + 1]) k++;
-      const p = (u - edges[k]) / (edges[k + 1] - edges[k]);
-      h[y * W + x] = Math.pow(p, 0.6) * amps[k] * (1 - 2.6 * v * v);
-    }
-  }
-  return canvasTexture(
-    W,
-    H,
-    (c) => {
-      const img = c.createImageData(W, H);
-      for (let y = 0; y < H; y++)
-        for (let x = 0; x < W; x++) {
-          const dx = h[y * W + ((x + 1) % W)] - h[y * W + ((x + W - 1) % W)];
-          const dy = h[Math.min(H - 1, y + 1) * W + x] - h[Math.max(0, y - 1) * W + x];
-          const n = new THREE.Vector3(-dx * 2.2, -dy * 1.2, 1).normalize();
-          const i = (y * W + x) * 4;
-          img.data[i] = (n.x * 0.5 + 0.5) * 255;
-          img.data[i + 1] = (n.y * 0.5 + 0.5) * 255;
-          img.data[i + 2] = (n.z * 0.5 + 0.5) * 255;
-          img.data[i + 3] = 255;
-        }
-      c.putImageData(img, 0, 0);
-    },
-    false,
-  );
-}
-
 /* ------------------------------------------------------------------ surface detail (no UVs needed) */
 
 /**
- * Procedural surface detail for the GLB parts, which carry no UVs. Computed from the world position (the shaft never
- * moves; its axis is world X), faded out where a pattern gets finer than a pixel so nothing shimmers:
+ * Procedural surface detail for the GLB parts, which carry no UVs. Computed from the position in the shaft's own frame
+ * (its axis is world X; a turning shaft takes its detail round with it, see Frame), faded out where a pattern gets
+ * finer than a pixel so nothing shimmers:
  *  - bump: [amplitude m, frequency 1/m] octaves of value noise (forging scale, powder-coat orange peel, moulded rubber)
  *  - turned: concentric turning marks in the roughness, rings by radius on faces and along X on cylinders.
  * `amp` scales the bump at runtime (0 for clear-coated carbon).
  */
 type Surface = { key: string; bump?: [number, number][]; turned?: number; mottle?: [number, number] };
-type SurfacedMaterial = THREE.MeshPhysicalMaterial & { userData: { cfgAmp?: { value: number } } };
+type SurfacedMaterial = THREE.MeshStandardMaterial & { userData: { cfgAmp?: { value: number }; cfgSurface?: Surface } };
+/** No surface detail: the material only follows the shaft's frame (spin, whirl). */
+const PLAIN: Surface = { key: 'plain' };
+
+/**
+ * Frame a material's parts live in: the turning shaft, or the parts that stand still (centre bearing carriers).
+ *  - spin rotates world coordinates back into the shaft's own frame, so the procedural detail turns with the metal;
+ *  - bow holds up to three tube spans (x0, x1, amplitude in m) that bow near their critical speed, along `whirl`
+ *    (unit direction in world y, z; it turns with the shaft: a synchronous whirl).
+ */
+type Frame = { spin: { value: THREE.Matrix3 }; bow: { value: THREE.Vector4[] }; whirl: { value: THREE.Vector2 } };
+const newFrame = (): Frame => ({
+  spin: { value: new THREE.Matrix3() },
+  bow: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+  whirl: { value: new THREE.Vector2(1, 0) },
+});
 
 const GLSL_NOISE = /* glsl */ `
 varying vec3 vCfgW;
@@ -388,16 +423,35 @@ vec3 cfgBump(vec3 p, vec3 n, float h, float face) {
 }
 `;
 
-function surface<T extends THREE.MeshPhysicalMaterial>(mat: T, s: Surface): T {
+function surface<T extends THREE.MeshStandardMaterial>(mat: T, s: Surface, frame: Frame): T {
   const amp = { value: 1 };
   (mat as SurfacedMaterial).userData.cfgAmp = amp;
+  (mat as SurfacedMaterial).userData.cfgSurface = s;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.cfgAmp = amp;
+    sh.uniforms.cfgSpin = frame.spin;
+    sh.uniforms.cfgBow = frame.bow;
+    sh.uniforms.cfgWhirl = frame.whirl;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCfgW;\nvarying vec3 vCfgN;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCfgW;\nvarying vec3 vCfgN;\nuniform mat3 cfgSpin;\nuniform vec4 cfgBow[3];\nuniform vec2 cfgWhirl;')
       .replace(
         '#include <project_vertex>',
-        '#include <project_vertex>\nvCfgW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvCfgN = normalize(mat3(modelMatrix) * objectNormal);',
+        `#include <project_vertex>
+        {
+          vec4 cfgP = modelMatrix * vec4(transformed, 1.0);
+          vCfgW = cfgSpin * cfgP.xyz;
+          vCfgN = normalize(mat3(modelMatrix) * objectNormal);
+          float cfgB = 0.0;
+          for (int i = 0; i < 3; i++) {
+            float cfgT = clamp((cfgP.x - cfgBow[i].x) / max(cfgBow[i].y - cfgBow[i].x, 1e-4), 0.0, 1.0);
+            cfgB += cfgBow[i].z * sin(3.14159265 * cfgT);
+          }
+          if (cfgB != 0.0) {
+            cfgP.yz += cfgB * cfgWhirl;
+            mvPosition = viewMatrix * cfgP;
+            gl_Position = projectionMatrix * mvPosition;
+          }
+        }`,
       );
     let frag = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform float cfgAmp;\n${GLSL_NOISE}`);
     if (s.bump?.length) {
@@ -440,15 +494,16 @@ function surface<T extends THREE.MeshPhysicalMaterial>(mat: T, s: Surface): T {
 
 /* ------------------------------------------------------------------ materials */
 
-function makeMaterials() {
+function makeMaterials(frame: Frame, small: boolean) {
   const brushed = brushedTexture();
   brushed.repeat.set(3, 1);
-  const carbon = carbonTexture();
-  const ripple = weldRippleTexture();
+  const { color: carbon, normal: carbonNormal } = carbonTextures(small ? 128 : 256);
+  const spots = spotWeldNormalMap();
   const stampTex = capStampTexture();
   const stamp = stampTex.normal;
   const stampColor = stampTex.color;
   for (const t of [stamp, stampColor]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  const sf = <T extends THREE.MeshStandardMaterial>(mat: T, s: Surface) => surface(mat, s, frame);
   const phys = (p: THREE.MeshPhysicalMaterialParameters) => new THREE.MeshPhysicalMaterial(p);
   // forged yokes under satin powder coat: soft forging undulation plus a fine orange peel
   const forging: Surface = { key: 'forged', bump: [[7e-5, 560], [8e-5, 1400], [3.2e-5, 3200]], mottle: [0.3, 1100] };
@@ -456,70 +511,79 @@ function makeMaterials() {
   const moulded: Surface = { key: 'moulded', bump: [[1.2e-5, 2200], [6e-5, 300]] };
   const turned: Surface = { key: 'turned', turned: 1 };
   const decal = (map: THREE.Texture | null = null) =>
-    new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    sf(new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), PLAIN);
   return {
     brushed,
     carbon,
-    ripple,
+    carbonNormal,
+    /** ripple relief of the weld beads, one texture per weld style in use (see rippleFor) */
+    ripples: new Map<WeldStyle, THREE.Texture>(),
+    spots,
     stamp,
     stampColor,
     // real-part materials (GLB meshes carry no UVs: detail comes from surface())
     // satin powder coat: a dielectric (no metalness), broad soft sheen, thin low-gloss top coat
-    paint: surface(phys({ color: 0x131416, metalness: 0, roughness: 0.6, clearcoat: 0.08, clearcoatRoughness: 0.5 }), forging),
-    weld: surface(phys({ color: 0x121315, metalness: 0, roughness: 0.46, clearcoat: 0.2, clearcoatRoughness: 0.36, normalMap: ripple, normalScale: new THREE.Vector2(0.2, 0.2) }), peel),
-    machined: surface(phys({ color: 0xc6c9ce, metalness: 1, roughness: 0.25 }), turned),
-    faced: surface(phys({ color: 0xb2b5ba, metalness: 1, roughness: 0.32 }), turned),
+    paint: sf(phys({ color: 0x131416, metalness: 0, roughness: 0.6, clearcoat: 0.08, clearcoatRoughness: 0.5 }), forging),
+    weld: sf(phys({ color: 0x121315, metalness: 0, roughness: 0.46, clearcoat: 0.2, clearcoatRoughness: 0.36, vertexColors: true }), peel),
+    // balance plates: bare zinc on a raw tube, painted with the shaft otherwise (applyFinish)
+    weight: sf(phys({ color: 0x121315, metalness: 0, roughness: 0.46, clearcoat: 0.2, clearcoatRoughness: 0.36, normalMap: spots, normalScale: new THREE.Vector2(1.1, 1.1) }), peel),
+    machined: sf(phys({ color: 0xc6c9ce, metalness: 1, roughness: 0.25 }), turned),
+    faced: sf(phys({ color: 0xb2b5ba, metalness: 1, roughness: 0.32 }), turned),
     // caps are sprayed with the assembled shaft: dark semi-gloss so the chamfer and the clip still catch light
-    cup: surface(phys({ color: 0x2a2c30, map: stampColor, metalness: 0.45, roughness: 0.34, clearcoat: 0.25, clearcoatRoughness: 0.3, normalMap: stamp, normalScale: new THREE.Vector2(1.2, 1.2) }), { key: 'cup', bump: [[1.2e-5, 1500]] }),
+    cup: sf(phys({ color: 0x2a2c30, map: stampColor, metalness: 0.45, roughness: 0.34, clearcoat: 0.25, clearcoatRoughness: 0.3, normalMap: stamp, normalScale: new THREE.Vector2(1.2, 1.2) }), { key: 'cup', bump: [[1.2e-5, 1500]] }),
     // snap rings and small hardware: blued spring steel, a step brighter than the sprayed caps so the ring reads
-    oxide: surface(phys({ color: 0x303236, metalness: 0.9, roughness: 0.26 }), { key: 'oxide', bump: [[1e-5, 2000]] }),
+    oxide: sf(phys({ color: 0x303236, metalness: 0.9, roughness: 0.26 }), { key: 'oxide', bump: [[1e-5, 2000]] }),
     // spot-faced seat round the bearing bores: machined, then sprayed thin with the shaft
-    spot: surface(phys({ color: 0x2c2e32, metalness: 0.6, roughness: 0.42, clearcoat: 0.2, clearcoatRoughness: 0.35 }), turned),
+    spot: sf(phys({ color: 0x2c2e32, metalness: 0.6, roughness: 0.42, clearcoat: 0.2, clearcoatRoughness: 0.35 }), turned),
     // forged spider seen through the forks: dark phosphated steel (bright trunnions only where ground)
-    cross: phys({ color: 0x55585e, metalness: 1, roughness: 0.42 }),
-    zinc: surface(phys({ color: 0xbcc0c3, metalness: 1, roughness: 0.34 }), { key: 'zinc', bump: [[8e-6, 2600]] }),
-    zincDark: surface(phys({ color: 0x8b8f94, metalness: 1, roughness: 0.46 }), { key: 'zincdark', bump: [[8e-6, 2600]] }),
-    bronze: phys({ color: 0xb98a63, metalness: 1, roughness: 0.32 }),
-    seal: phys({ color: 0x0d0d0f, metalness: 0, roughness: 0.55 }),
-    rubberDisc: surface(phys({ color: 0x1a1b1d, metalness: 0, roughness: 0.84, sheen: 0.3, sheenRoughness: 0.8, sheenColor: 0x2a2b2e }), moulded),
+    cross: sf(phys({ color: 0x55585e, metalness: 1, roughness: 0.42 }), PLAIN),
+    zinc: sf(phys({ color: 0xbcc0c3, metalness: 1, roughness: 0.34 }), { key: 'zinc', bump: [[8e-6, 2600]] }),
+    zincDark: sf(phys({ color: 0x8b8f94, metalness: 1, roughness: 0.46 }), { key: 'zincdark', bump: [[8e-6, 2600]] }),
+    bronze: sf(phys({ color: 0xb98a63, metalness: 1, roughness: 0.32 }), PLAIN),
+    seal: sf(phys({ color: 0x0d0d0f, metalness: 0, roughness: 0.55 }), PLAIN),
+    rubberDisc: sf(phys({ color: 0x1a1b1d, metalness: 0, roughness: 0.84, sheen: 0.3, sheenRoughness: 0.8, sheenColor: 0x2a2b2e }), moulded),
     // black anodised billet (JXB): satin, bead-blasted, soft broad highlights
-    anodized: surface(phys({ color: 0x18191c, metalness: 0.55, roughness: 0.34, clearcoat: 0.12, clearcoatRoughness: 0.4 }), { key: 'anod', bump: [[6e-6, 3000]] }),
+    anodized: sf(phys({ color: 0x18191c, metalness: 0.55, roughness: 0.34, clearcoat: 0.12, clearcoatRoughness: 0.4 }), { key: 'anod', bump: [[6e-6, 3000]] }),
     // cast aluminium (OEM carrier arch): grey, dull, fine casting skin
-    cast: surface(phys({ color: 0xa9adb2, metalness: 1, roughness: 0.56 }), { key: 'cast', bump: [[2.6e-5, 900], [8e-6, 3000]], mottle: [0.35, 500] }),
+    cast: sf(phys({ color: 0xa9adb2, metalness: 1, roughness: 0.56 }), { key: 'cast', bump: [[2.6e-5, 900], [8e-6, 3000]], mottle: [0.35, 500] }),
     // machined aluminium (Cardanic PU housing): turned band, bright but not chrome
-    billetBare: surface(phys({ color: 0xd3d6da, metalness: 1, roughness: 0.3 }), turned),
+    billetBare: sf(phys({ color: 0xd3d6da, metalness: 1, roughness: 0.3 }), turned),
     insert: phys({ color: 0x0f0f11, metalness: 0, roughness: 0.62 }),
-    tube: surface(phys({ color: 0x111214, metalness: 0, roughness: 0.4, clearcoat: 0.2, clearcoatRoughness: 0.32 }), peel),
-    steel: surface(phys({ color: 0xc3c6cb, metalness: 1, roughness: 0.3 }), turned),
-    forged: surface(phys({ color: 0x131416, metalness: 0, roughness: 0.5, clearcoat: 0.14, clearcoatRoughness: 0.42 }), forging),
-    darkSteel: surface(phys({ color: 0x5d6168, metalness: 1, roughness: 0.38 }), turned),
-    blackOxide: surface(phys({ color: 0x232427, metalness: 0.85, roughness: 0.42 }), { key: 'oxide', bump: [[1e-5, 2000]] }),
-    rubber: surface(phys({ color: 0x222326, metalness: 0, roughness: 0.92, sheen: 0.35, sheenRoughness: 0.85, sheenColor: 0x34353a }), moulded),
+    // vertex colours carry the heat tint next to the welds of a bare tube (white everywhere else)
+    tube: sf(phys({ color: 0x111214, metalness: 0, roughness: 0.4, clearcoat: 0.2, clearcoatRoughness: 0.32, vertexColors: true }), peel),
+    steel: sf(phys({ color: 0xc3c6cb, metalness: 1, roughness: 0.3 }), turned),
+    forged: sf(phys({ color: 0x131416, metalness: 0, roughness: 0.5, clearcoat: 0.14, clearcoatRoughness: 0.42 }), forging),
+    darkSteel: sf(phys({ color: 0x5d6168, metalness: 1, roughness: 0.38 }), turned),
+    blackOxide: sf(phys({ color: 0x232427, metalness: 0.85, roughness: 0.42 }), { key: 'oxide', bump: [[1e-5, 2000]] }),
+    rubber: sf(phys({ color: 0x222326, metalness: 0, roughness: 0.92, sheen: 0.35, sheenRoughness: 0.85, sheenColor: 0x34353a }), moulded),
     // cast polyurethane: saturated orange (kept below clipping so the tone mapper does not wash it to salmon)
     // (not tone mapped: AgX washes a lit saturated orange to salmon; the PU in the photos is a deep cast orange)
     pu85: phys({ color: 0xd9570b, metalness: 0, roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.3, toneMapped: false }),
     pu95: phys({ color: 0xc23e08, metalness: 0, roughness: 0.38, clearcoat: 0.3, clearcoatRoughness: 0.3, toneMapped: false }),
     puDeep: phys({ color: 0x5a1e04, metalness: 0, roughness: 0.6, toneMapped: false }),
-    splines: surface(phys({ color: 0x5e6167, metalness: 1, roughness: 0.52 }), { key: 'oxide', bump: [[1e-5, 2000]] }),
-    billet: phys({ color: 0xc9ccd2, metalness: 1, roughness: 0.22, roughnessMap: brushed, anisotropy: 0.4 }),
+    splines: sf(phys({ color: 0x5e6167, metalness: 1, roughness: 0.52 }), { key: 'oxide', bump: [[1e-5, 2000]] }),
+    billet: sf(phys({ color: 0xc9ccd2, metalness: 1, roughness: 0.22, roughnessMap: brushed, anisotropy: 0.4 }), PLAIN),
     bracket: phys({ color: 0x17181b, metalness: 0.55, roughness: 0.5, clearcoat: 0.3 }),
-    accent: surface(phys({ color: 0xff5b14, metalness: 0, roughness: 0.42, clearcoat: 0.45, clearcoatRoughness: 0.3 }), { key: 'accent', bump: [[1.3e-5, 1150]] }),
+    accent: sf(phys({ color: 0xff5b14, metalness: 0, roughness: 0.42, clearcoat: 0.45, clearcoatRoughness: 0.3 }), { key: 'accent', bump: [[1.3e-5, 1150]] }),
     label: decal(),
     arrow: decal(),
     etch: new THREE.MeshStandardMaterial({ color: 0xf2f3f5, emissive: 0x3a3b3d, roughness: 0.6, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   };
 }
 
-function applyFinish(m: Mats, n: NormalizedShaft) {
+function applyFinish(m: Mats, n: NormalizedShaft, small: boolean) {
   const t = m.tube;
   t.map = null;
   t.roughnessMap = null;
+  t.normalMap = null;
   t.color.set(0xffffff);
   const carbonLook = n.material === 'carbon' && (n.finish === 'carbon_clear' || n.finish === 'raw_clear');
   const amp = (t as SurfacedMaterial).userData.cfgAmp;
   if (amp) amp.value = carbonLook || n.finish === 'gloss_black' ? 0.15 : n.finish === 'raw_clear' ? 0.3 : 1;
   if (carbonLook) {
-    Object.assign(t, { map: m.carbon, metalness: 0.15, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.035 });
+    // woven tows under a smooth clear coat: the weave catches the light tow by tow, the resin on top stays glossy
+    Object.assign(t, { map: m.carbon, normalMap: m.carbonNormal, metalness: 0.15, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.035 });
+    t.normalScale.setScalar(0.3);
   } else if (n.finish === 'gloss_black') {
     t.color.set(0x09090a);
     Object.assign(t, { metalness: 0, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03 });
@@ -535,20 +599,41 @@ function applyFinish(m: Mats, n: NormalizedShaft) {
   // yokes and weld beads are painted with the assembled shaft; bare metal tubes keep painted forgings
   const gloss = n.finish === 'gloss_black';
   Object.assign(m.paint, gloss ? { roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 } : { roughness: 0.5, clearcoat: 0.14, clearcoatRoughness: 0.42 });
+  // carbon tubes are bonded to their steel ends (smooth collar); metal tubes get the weld of their material (look.ts)
   const w = m.weld;
-  // carbon tubes are bonded to their steel ends: a smooth collar instead of a rippled weld bead
-  const bonded = n.material === 'carbon';
-  if (bonded !== (w.normalMap === null)) {
-    w.normalMap = bonded ? null : m.ripple;
-    w.needsUpdate = true;
+  const wt = m.weight;
+  const style = weldStyle(n.material);
+  const ripple = style ? rippleFor(m, style, small) : null;
+  if (w.normalMap !== ripple) {
+    if (!w.normalMap !== !ripple) w.needsUpdate = true;
+    w.normalMap = ripple;
   }
-  if (n.finish === 'raw_clear' && n.material !== 'carbon') {
-    w.color.copy(t.color);
-    Object.assign(w, { metalness: 1, roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.2 });
+  if (n.finish === 'raw_clear' && style) {
+    // bare metal under clear coat: the bead keeps its own duller colour, the balance plates are plain steel
+    w.color.setHex(style.bare.color);
+    Object.assign(w, { metalness: style.bare.metalness, roughness: style.bare.roughness, clearcoat: 0.3, clearcoatRoughness: 0.2 });
+    w.normalScale.setScalar(1);
+    const b = LOOK.balance.bare;
+    wt.color.setHex(b.color);
+    Object.assign(wt, { metalness: b.metalness, roughness: b.roughness, clearcoat: 0.6, clearcoatRoughness: 0.2 });
   } else {
-    w.color.set(gloss ? 0x09090a : 0x121315);
-    Object.assign(w, { metalness: 0, roughness: gloss ? 0.3 : 0.48, clearcoat: gloss ? 1 : 0.14, clearcoatRoughness: gloss ? 0.08 : 0.4 });
+    // the paint film softens the ripples a little
+    w.normalScale.setScalar(gloss ? 0.7 : 0.82);
+    for (const x of [w, wt]) {
+      x.color.set(gloss ? 0x09090a : 0x121315);
+      Object.assign(x, { metalness: 0, roughness: gloss ? 0.3 : 0.48, clearcoat: gloss ? 1 : 0.14, clearcoatRoughness: gloss ? 0.08 : 0.4 });
+    }
   }
+}
+
+/** Ripple relief of a weld style, generated the first time a build uses it. */
+function rippleFor(m: Mats, style: WeldStyle, small: boolean) {
+  let t = m.ripples.get(style);
+  if (!t) {
+    t = rippleNormalMap(style, small);
+    m.ripples.set(style, t);
+  }
+  return t;
 }
 
 /** Replaces the plain glTF materials of a real part with the viewer's physical materials, by material name. */
@@ -1363,12 +1448,8 @@ class PartLibrary {
 
 /* ------------------------------------------------------------------ tube */
 
-/**
- * Tube run from weld to weld. Where the tube is bigger than the part at the weld it is reduced like the photographed
- * shafts: a parallel neck at the weld, then a swaged taper with rounded shoulders up to the full diameter.
- */
-function tubeGeometry(len: number, R: number, rA: number, rB: number) {
-  const pts: THREE.Vector2[] = [];
+/** Lengths of a tube run's reduced ends (m): parallel neck and swaged taper at A (start) and B (end). */
+function tubeEnds(len: number, R: number, rA: number, rB: number) {
   const dA = Math.abs(R - rA);
   const dB = Math.abs(R - rB);
   const neck = (d: number) => (d > 0.0008 ? Math.min(len * 0.12, Math.max(0.016, R * 0.42)) : 0.002);
@@ -1376,16 +1457,45 @@ function tubeGeometry(len: number, R: number, rA: number, rB: number) {
   const neckB = neck(dB);
   const swA = Math.max(0.004, Math.min(len * 0.3 - neckA, Math.max(0.02, dA * 3.4)));
   const swB = Math.max(0.004, Math.min(len * 0.3 - neckB, Math.max(0.02, dB * 3.4)));
-  pts.push(new THREE.Vector2(0.0004, 0), new THREE.Vector2(rA, 0));
-  for (let i = 0; i <= 16; i++) {
-    const u = i / 16;
-    pts.push(new THREE.Vector2(rA + (R - rA) * shoulder(u, 0.2), neckA + swA * u));
+  // flatFrom..flatTo: where the tube has its full diameter (balance plates sit there)
+  return { neckA, neckB, swA, swB, flatFrom: neckA + swA, flatTo: len - neckB - swB };
+}
+
+const _tint = new THREE.Color();
+
+/**
+ * Tube run from weld to weld. Where the tube is bigger than the part at the weld it is reduced like the photographed
+ * shafts: a parallel neck at the weld, then a swaged taper with rounded shoulders up to the full diameter.
+ * `tint` = weld style of a bare tube: its vertex colours then carry the heat tint beside both welds (white otherwise).
+ */
+function tubeGeometry(len: number, R: number, rA: number, rB: number, tint: WeldStyle | null) {
+  const e = tubeEnds(len, R, rA, rB);
+  const rad = (x: number) =>
+    x <= e.neckA
+      ? rA
+      : x < e.flatFrom
+        ? rA + (R - rA) * shoulder((x - e.neckA) / e.swA, 0.2)
+        : x <= e.flatTo
+          ? R
+          : x < len - e.neckB
+            ? R + (rB - R) * shoulder((x - e.flatTo) / e.swB, 0.2)
+            : rB;
+  const xs: number[] = [0, len];
+  for (let i = 0; i <= 16; i++) xs.push(e.neckA + (e.swA * i) / 16, e.flatTo + (e.swB * i) / 16);
+  // rings along the straight run: a span that whirls near its critical speed bows as a curve, not as a kink
+  const rings = Math.max(1, Math.min(28, Math.round((e.flatTo - e.flatFrom) / 0.05)));
+  for (let i = 1; i < rings; i++) xs.push(e.flatFrom + ((e.flatTo - e.flatFrom) * i) / rings);
+  const reach = heatReachMm(tint);
+  if (reach > 0) for (let d = 1; d <= reach + 4; d += d < 8 ? 1 : d < 16 ? 1.5 : 2.5) xs.push(d * MM, len - d * MM);
+  xs.sort((p, q) => p - q);
+  const pts: THREE.Vector2[] = [new THREE.Vector2(0.0004, 0)];
+  let prev = -1;
+  for (const x of xs) {
+    if (x < 0 || x > len || x - prev < 0.00015) continue;
+    pts.push(new THREE.Vector2(rad(x), x));
+    prev = x;
   }
-  for (let i = 0; i <= 16; i++) {
-    const u = i / 16;
-    pts.push(new THREE.Vector2(R + (rB - R) * shoulder(u, 0.2), len - neckB - swB + swB * u));
-  }
-  pts.push(new THREE.Vector2(rB, len), new THREE.Vector2(0.0004, len));
+  pts.push(new THREE.Vector2(0.0004, len));
   const segs = 80;
   const geo = new THREE.LatheGeometry(pts, segs);
   // metric UVs so carbon weave and brushing keep their scale on any length
@@ -1394,48 +1504,26 @@ function tubeGeometry(len: number, R: number, rA: number, rB: number) {
   const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
   const P = pts.length;
   const circ = (2 * Math.PI * R) / TILE;
+  const col = new Float32Array(uv.count * 3);
+  const toe = tint ? tint.width / 2 : 0;
   for (let k = 0; k < uv.count; k++) {
     const i = Math.floor(k / P);
     const j = k % P;
     uv.setXY(k, (i / segs) * Math.round(circ), arc[j] / TILE);
+    if (reach > 0) {
+      // the tint band wavers a little round the tube, as the heat never spreads perfectly evenly
+      const a = (i / segs) * Math.PI * 2;
+      const x = pts[j].y;
+      const d = Math.min(x, len - x) / MM - toe + 0.9 * Math.sin(3 * a + 1.7) + 0.5 * Math.sin(7 * a + 0.4);
+      heatTint(tint, Math.max(0, d), _tint);
+    } else _tint.setRGB(1, 1, 1);
+    col[k * 3] = _tint.r;
+    col[k * 3 + 1] = _tint.g;
+    col[k * 3 + 2] = _tint.b;
   }
   uv.needsUpdate = true;
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.rotateZ(-Math.PI / 2);
-  return geo;
-}
-
-/**
- * Narrow painted weld bead where a tube meets a part (centred on the weld at x = 0, the part on the -X side).
- * r = tube radius at the weld; the bead rises from the part's neck over the joint onto the tube.
- */
-function beadGeometry(r: number) {
-  const pts: THREE.Vector2[] = [];
-  const w = 0.004;
-  const top = r + 0.0009;
-  const N = 14;
-  pts.push(new THREE.Vector2(r - 0.003, -w));
-  for (let i = 0; i <= N; i++) {
-    const t = i / N;
-    const base = r - 0.002 + 0.0018 * t;
-    // soft toes: the bead flows into the yoke neck and the tube instead of standing up as a collar
-    pts.push(new THREE.Vector2(base + (top - base) * Math.pow(Math.sin(Math.PI * t), 1.2), -w + 2 * w * t));
-  }
-  pts.push(new THREE.Vector2(r - 0.001, w));
-  const geo = new THREE.LatheGeometry(pts, 128);
-  geo.rotateZ(-Math.PI / 2);
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  const wob = (a: number) => Math.sin(a * 5 + 1.3) * 0.5 + Math.sin(a * 11 + 0.4) * 0.3 + Math.sin(a * 23 + 2.1) * 0.2;
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const rr = Math.hypot(y, z);
-    const crown = Math.max(0, Math.min(1, (rr - (r - 0.0006)) / 0.0019));
-    if (crown <= 0) continue;
-    const a = Math.atan2(z, y);
-    const k = 1 + (0.00012 * wob(a) * crown) / rr;
-    pos.setXYZ(i, pos.getX(i) + 0.00045 * Math.sin(a * 3 + 0.7) * crown, y * k, z * k);
-  }
-  geo.computeVertexNormals();
   return geo;
 }
 
@@ -1472,6 +1560,8 @@ type Slot = {
   carrier?: { sig: string; obj: THREE.Object3D; shared?: boolean };
   /** radial reach of the part (m, scaled), for framing */
   reach: number;
+  /** radius of the circle the part sweeps when the shaft turns (m, scaled) */
+  sweep: number;
   /** tube radius at the weld(s) after neck fitting (m, scaled) */
   weldR: number;
   weldR2: number;
@@ -1775,16 +1865,33 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
         return m;
       });
 
-  const M = makeMaterials();
+  // `shaft` holds everything that turns in the spin test; the centre bearing carriers stand still in `stand` and
+  // use twins of the shaft's materials that stay in the fixed frame (their surface detail must not turn)
+  const rotorFrame = newFrame();
+  const stillFrame = newFrame();
+  const M = makeMaterials(rotorFrame, lowPower);
   const arrowTex = optional('arrow decal', () => arrowTexture());
   M.arrow.map = arrowTex;
   const shaft = new THREE.Group();
   scene.add(shaft);
+  const stand = new THREE.Group();
+  scene.add(stand);
+  const twins = new Map<THREE.Material, THREE.Material>();
+  const stillTwin = (mat: THREE.Material) => {
+    const s = (mat as SurfacedMaterial).userData.cfgSurface;
+    if (!s) return mat;
+    let t = twins.get(mat);
+    if (!t) {
+      t = surface((mat as THREE.MeshStandardMaterial).clone(), s, stillFrame);
+      twins.set(mat, t);
+    }
+    return t;
+  };
   // hidden samples of every material, so compileAsync builds their shaders before the GLBs and options arrive
   const warmGeo = new THREE.BoxGeometry(0.001, 0.001, 0.001);
   const warmup = new THREE.Group();
   warmup.visible = false;
-  for (const mat of [M.paint, M.weld, M.machined, M.faced, M.cup, M.oxide, M.cross, M.zinc, M.zincDark, M.bronze, M.seal, M.rubberDisc, M.anodized, M.billetBare, M.insert, M.rubber, M.pu85, M.pu95, M.accent, M.blackOxide, M.splines, M.spot, M.cast, M.puDeep, M.arrow, M.etch]) {
+  for (const mat of [M.paint, M.weld, M.weight, M.machined, M.faced, M.cup, M.oxide, M.cross, M.zinc, M.zincDark, M.bronze, M.seal, M.rubberDisc, M.anodized, M.billetBare, M.insert, M.rubber, M.pu85, M.pu95, M.accent, M.blackOxide, M.splines, M.spot, M.cast, M.puDeep, M.arrow, M.etch]) {
     const w = new THREE.Mesh(warmGeo, mat);
     w.castShadow = w.receiveShadow = true;
     warmup.add(w);
@@ -1832,6 +1939,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
 
   const tubes: THREE.Mesh[] = [];
   const beads: THREE.Mesh[] = [];
+  /** balance plates, one mesh per tube run */
+  const weights: THREE.Mesh[] = [];
   const label = new THREE.Mesh(new THREE.BufferGeometry(), M.label);
   label.castShadow = false;
   shaft.add(label);
@@ -1998,6 +2107,24 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     return Math.max(b.max.y, -b.min.y, b.max.z, -b.min.z, 0.03);
   }
 
+  /** Radius of the circle a part sweeps about the shaft axis (m, unscaled): its farthest vertex from the axis. */
+  function sweepOf(o: THREE.Object3D) {
+    let r2 = 0;
+    const v = new THREE.Vector3();
+    o.updateWorldMatrix(true, true);
+    o.traverse((c) => {
+      const m = c as THREE.Mesh;
+      const pos = m.isMesh && m.visible ? (m.geometry.getAttribute('position') as THREE.BufferAttribute | undefined) : undefined;
+      if (!pos) return;
+      // every third vertex is plenty for a radius
+      for (let i = 0; i < pos.count; i += 3) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        r2 = Math.max(r2, v.y * v.y + v.z * v.z);
+      }
+    });
+    return Math.max(Math.sqrt(r2), 0.03);
+  }
+
   function makeSlot(prev: Slot | null, p: PartPick, mirror: boolean, force: boolean): Slot {
     let slot: Slot;
     if (prev && prev.sig === p.sig && !force) slot = prev;
@@ -2024,6 +2151,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
           const m = o as THREE.Mesh;
           if (m.isMesh && p.hide!.test(String(m.userData.glbMaterial ?? '').toLowerCase())) m.visible = false;
         });
+      // measured before the part goes into its scaled holder
+      const sweep = sweepOf(obj) * p.scale;
       const holder = new THREE.Group();
       holder.add(obj);
       const baseScale = new THREE.Vector3(mirror ? -p.scale : p.scale, p.scale, p.scale);
@@ -2038,6 +2167,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
         baseScale,
         mirror,
         reach: reachOf(obj) * p.scale,
+        sweep,
         weldR: Math.min(p.m.weldR * p.scale, cap),
         weldR2: Math.min((p.m.weldR2 ?? p.m.weldR) * p.scale, cap),
       };
@@ -2113,9 +2243,12 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     }
     obj.traverse((o) => {
       const mm = o as THREE.Mesh;
-      if (mm.isMesh) mm.castShadow = mm.receiveShadow = true;
+      if (!mm.isMesh) return;
+      mm.castShadow = mm.receiveShadow = true;
+      // the carrier stands still while the shaft turns in it
+      if (!mm.userData.ownMaterial && !Array.isArray(mm.material)) mm.material = stillTwin(mm.material);
     });
-    shaft.add(obj);
+    stand.add(obj);
     slot.carrier = { sig, obj, shared: !!g };
     // the JXB brings its own stepped boot (hide the GLB bellows) and keeps its centre black: dark races and slingers
     slot.obj.traverse((o) => {
@@ -2209,6 +2342,19 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
 
   let settled = false;
   const floorBox = new THREE.Box3();
+  /** floor height with the shaft at rest and in the spin test, and where it is now */
+  let floorRest = FLOOR_Y;
+  let floorSpin = FLOOR_Y;
+  let floorNow = FLOOR_Y;
+  function setFloor(y: number) {
+    floorNow = y;
+    floor.position.y = y;
+    contact?.setFloor(y);
+    if (blob) blob.position.y = y + 0.0006;
+  }
+  /** tube spans between joints and bearings along x (applyLayout) and their critical speeds in rpm (update) */
+  const spanX: [number, number][] = [];
+  let spanCritical: number[] = [];
 
   /** Eases the current layout toward the goal in place (no allocations per frame); false once settled. */
   function stepLayout(k: number): boolean {
@@ -2335,16 +2481,35 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       beads.push(b);
       shaft.add(b);
     }
-    const setBead = (b: THREE.Mesh, x: number, r: number, mirror: boolean) => {
-      if (Math.abs(b.userData.r - r) > 1e-5) {
+    while (weights.length > runs.length) {
+      const w = weights.pop()!;
+      w.geometry.dispose();
+      shaft.remove(w);
+    }
+    while (weights.length < runs.length) {
+      const w = new THREE.Mesh(new THREE.BufferGeometry(), M.weight);
+      w.castShadow = true;
+      w.receiveShadow = true;
+      weights.push(w);
+      shaft.add(w);
+    }
+    // metal tubes are welded in the style of their material (look.ts); carbon tubes are bonded: a smooth collar
+    const style = cfg ? weldStyle(cfg.material) : null;
+    const bare = cfg?.finish === 'raw_clear';
+    // one stable pattern per tube size: the same build always shows the same welds, and dragging the length keeps them
+    const seed = cfg ? Math.round(cfg.odMm * 13 + cfg.wallMm * 101) : 1;
+    const setBead = (b: THREE.Mesh, x: number, r: number, mirror: boolean, k: number) => {
+      const key = `${style ? cfg!.material : 'bonded'}:${bare}:${(r / MM).toFixed(2)}`;
+      if (b.userData.key !== key) {
         b.geometry.dispose();
-        b.geometry = beadGeometry(r);
-        b.userData.r = r;
+        b.geometry = style ? weldBeadGeometry(r, style, seed + k * 31, bare, lowPower ? 96 : 144) : collarGeometry(r);
+        b.userData.key = key;
       }
       b.position.x = x;
       b.scale.x = mirror ? -1 : 1;
     };
-    M.ripple.repeat.set(Math.max(1, Math.round((2 * Math.PI * cur.R) / (72 * 0.0026))), 1);
+    // balance plates keep clear of the label and the alignment arrows (both sit round DECAL_PHASE)
+    const clearOfDecals = (a: number) => DECAL_PHASE + 1.0 + ((((a % TAU) + TAU) % TAU) / TAU) * (TAU - 2.0);
     let longest = 0;
     runs.forEach(([a, b, rA, rB], i) => {
       // a part welded straight to the next (the one-piece in-tube slip on its front fitting): one bead, no tube
@@ -2354,24 +2519,49 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       const rb = Math.min(rB, cur!.R * 1.6);
       tubes[i].visible = !none;
       beads[2 * i + 1].visible = !none;
+      const wt = weights[i];
+      wt.geometry.dispose();
+      wt.geometry = new THREE.BufferGeometry();
+      wt.visible = false;
       if (!none) {
         tubes[i].geometry.dispose();
-        tubes[i].geometry = tubeGeometry(len, cur!.R, ra, rb);
+        tubes[i].geometry = tubeGeometry(len, cur!.R, ra, rb, bare ? style : null);
         tubes[i].position.x = a;
+        const e = tubeEnds(len, cur!.R, ra, rb);
+        const plates = style ? balancePlates(e.flatFrom, e.flatTo, seed + i * 977) : [];
+        if (plates.length) {
+          for (const p of plates) p.angle = clearOfDecals(p.angle);
+          wt.geometry = balanceGeometry(cur!.R, plates);
+          wt.position.x = a;
+          wt.visible = true;
+        }
       }
-      setBead(beads[2 * i], a, ra, false);
-      setBead(beads[2 * i + 1], a + len, rb, true);
+      setBead(beads[2 * i], a, ra, false, 2 * i);
+      setBead(beads[2 * i + 1], a + len, rb, true, 2 * i + 1);
       if (b - a > runs[longest][1] - runs[longest][0]) longest = i;
     });
+    // tube spans between joints and bearings, front to rear: where a span bows near its critical speed
+    spanX.length = 0;
+    let from = (pr.front.a + pr.front.b) / 2;
+    centers.forEach((c, i) => {
+      if (!pr.centers[i]) return;
+      spanX.push([from, pr.centers[i].bearing]);
+      from = pr.centers[i].a + (cur!.joints[i] ?? (cur!.spans[i] ?? 0.15) * 0.8);
+    });
+    spanX.push([from, (pr.rear.a + pr.rear.b) / 2]);
     contact?.setLength(cur.L);
     renderer.shadowMap.needsUpdate = true;
-    // the floor sits just under the lowest hardware, so the shaft rests on its shadow instead of hovering
+    // the floor sits just under the lowest hardware, so the shaft rests on its shadow instead of hovering; in the
+    // spin test it drops under the circle the yokes and flanges sweep (stepSpin eases between the two)
+    const rx = shaft.rotation.x;
+    shaft.rotation.x = 0;
     floorBox.setFromObject(shaft);
+    shaft.rotation.x = rx;
+    floorBox.expandByObject(stand);
     if (Number.isFinite(floorBox.min.y)) {
-      const fy = Math.min(-0.03, floorBox.min.y - 0.003);
-      floor.position.y = fy;
-      contact?.setFloor(fy);
-      if (blob) blob.position.y = fy + 0.0006;
+      floorRest = Math.min(-0.03, floorBox.min.y - 0.003);
+      floorSpin = Math.min(floorRest, -Math.max(cur.R, front.sweep, rear.sweep, ...centers.map((c) => c.sweep)) - 0.004);
+      setFloor(rpmGoal > 0 ? Math.min(floorNow, floorSpin) : rpmNow > 0 ? floorNow : floorRest);
     }
     floor.scale.set(cur.L + 1.4, 1.5, 1);
     if (blob) blob.scale.x = cur.L + 0.25;
@@ -2609,6 +2799,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     const h = canvas.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
+    dropTrail();
     applyViewOffset();
     refit(true);
     // setSize clears the canvas: draw right away so a resize never shows an empty frame
@@ -2653,7 +2844,8 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     const h = canvas.clientHeight;
     const put = (el: HTMLElement | undefined, x: number, y: number) => {
       if (!el) return;
-      v3.set(x, y, 0).applyMatrix4(shaft.matrixWorld).project(camera);
+      // `stand` shares the shaft's place but never turns: the labels stay put in the spin test
+      v3.set(x, y, 0).applyMatrix4(stand.matrixWorld).project(camera);
       const sx = Math.round((v3.x * 0.5 + 0.5) * w);
       const sy = Math.round((-v3.y * 0.5 + 0.5) * h);
       const visible = labelsOn && v3.z < 1 && sx > 8 && sx < w - 8 && sy > 8 && sy < h - 8;
@@ -2749,9 +2941,155 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     }
     const orbiting = controls.update(dt);
     if (orbiting) changed = true;
+    // spin test: the blur trail is dropped while the camera or the layout moves (it would smear the whole picture)
+    const spun = stepSpin(dt, changed);
+    if (spun) changed = true;
     if (changed || dirty) renderFrame();
-    if (moving || popping || tween || orbiting || spin) schedule();
+    if (moving || popping || tween || orbiting || spin || spun) schedule();
     else last = 0;
+  }
+
+  /* ---------- spin test ---------- */
+
+  const SPIN = LOOK.spin;
+  /** asked and eased shaft speed, rpm */
+  let rpmGoal = 0;
+  let rpmNow = 0;
+  /** picture angle (rad) and picture speed (rad/s) of the shaft */
+  let theta = 0;
+  let omega = 0;
+  /** coasting to rest at the starting angle: speed and angle when the stop began, its duration and clock (s) */
+  let coast: { a0: number; a1: number; T: number; t: number } | null = null;
+  /** frame count the blur samples by, and the share of the previous picture laid over the new one (0 = no blur) */
+  let spinTick = 0;
+  let trail = 0;
+  let trailGoal = 0;
+  const _rot = new THREE.Matrix4();
+  const ramp = (a: number, b: number, x: number) => smooth(Math.max(0, Math.min(1, (x - a) / (b - a))));
+
+  /** Turns the shaft to `angle`; a whirling span bows toward `bow` (both in rad about the axis). */
+  function poseShaft(angle: number, bow: number) {
+    shaft.rotation.x = angle;
+    rotorFrame.spin.value.setFromMatrix4(_rot.makeRotationX(-angle));
+    rotorFrame.whirl.value.set(Math.cos(bow), Math.sin(bow));
+  }
+
+  /** Advances the spin test by dt seconds; true while the picture keeps changing. */
+  function stepSpin(dt: number, busy: boolean): boolean {
+    const floorGoal = rpmGoal > 0 || omega > 0 ? floorSpin : floorRest;
+    if (rpmGoal <= 0 && omega <= 0 && trail <= 0 && floorNow === floorGoal) {
+      rpmNow = 0;
+      trailGoal = 0;
+      return false;
+    }
+    rpmNow += (rpmGoal - rpmNow) * (1 - Math.exp(-dt / (SPIN.rampSec / 3)));
+    if (Math.abs(rpmGoal - rpmNow) < 2) rpmNow = rpmGoal;
+    if (rpmGoal > 0) {
+      // picture speed: slowed so the eye can follow it, quick to rise at low rpm
+      coast = null;
+      omega = TAU * SPIN.maxTurns * Math.pow(Math.min(1, rpmNow / SPIN.fullRpm), SPIN.curve);
+      theta = (theta + omega * dt) % TAU;
+    } else if (omega > 0) {
+      if (!coast) {
+        // steady braking that ends exactly where the shaft started (label up)
+        let d = (TAU - theta) % TAU;
+        while (d < (omega * SPIN.rampSec) / 2) d += TAU;
+        const T = (2 * d) / omega;
+        // a shaft that had barely started would crawl a whole turn home: it eases to the nearer rest angle instead
+        coast = T <= 2.5 * SPIN.rampSec ? { a0: theta, a1: theta + d, T, t: 0 } : { a0: theta, a1: theta < Math.PI ? 0 : TAU, T: SPIN.rampSec, t: 0 };
+      }
+      coast.t += dt;
+      if (coast.t >= coast.T) {
+        omega = 0;
+        theta = 0;
+        coast = null;
+      } else {
+        // constant deceleration from a0 to a1 over T
+        const u = coast.t / coast.T;
+        omega = Math.max(1e-4, (Math.abs(coast.a1 - coast.a0) * 2 * (1 - u)) / coast.T);
+        theta = coast.a0 + (coast.a1 - coast.a0) * (2 * u - u * u);
+      }
+    }
+    // motion blur: each frame is drawn somewhere on the arc the parts cross during an exposure and blended with
+    // the frames before it; at speed the arc is the whole turn, so yokes and bolts become an even blur
+    const blur = omega > 0 ? ramp(SPIN.blurFrom, SPIN.blurFull, rpmNow) : 0;
+    spinTick++;
+    // the bow goes round at the picture speed, so a whirling span reads as a skipping rope instead of a haze
+    // (while the camera or the layout moves there is no blending, so the shaft is drawn where it is)
+    poseShaft(theta + (busy ? 0 : TAU * Math.pow(blur, 1.5) * (((spinTick * 0.6180339887) % 1) - 0.5)), theta);
+    const frames = 1 + (SPIN.blurFrames * (lowPower ? 0.6 : 1) - 1) * blur;
+    trailGoal = busy ? 0 : 1 - 1 / frames;
+    trail = busy ? 0 : trail + (trailGoal - trail) * Math.min(1, dt / 0.12);
+    if (trail < 0.004 && trailGoal === 0) trail = 0;
+    // whirl: a tube span bows as the speed nears its critical speed (unbalance response, exaggerated; see look.ts)
+    for (let i = 0; i < 3; i++) {
+      const span = spanX[i];
+      const q = span && spanCritical[i] > 0 && omega > 0 ? rpmNow / spanCritical[i] : 0;
+      let amp = 0;
+      if (q > SPIN.whirlFrom) {
+        const grow = (SPIN.eccentricityMm * q * q) / Math.max(1e-3, Math.abs(1 - q * q));
+        amp = (q >= 1 ? SPIN.whirlMaxMm : Math.min(SPIN.whirlMaxMm, grow)) * ramp(SPIN.whirlFrom, SPIN.whirlFrom + 0.06, q) * MM;
+      }
+      rotorFrame.bow.value[i].set(span?.[0] ?? 0, span?.[1] ?? 0, amp, 0);
+    }
+    if (floorNow !== floorGoal) {
+      const y = floorNow + (floorGoal - floorNow) * Math.min(1, dt / 0.16);
+      setFloor(Math.abs(y - floorGoal) < 0.0002 ? floorGoal : y);
+    }
+    // the shadows follow the turning parts
+    if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
+    if (contact) contact.dirty = true;
+    return true;
+  }
+
+  // Motion blur of the spin test, in display space: the previous picture is laid over the new one, so the parts
+  // that turn smear while everything that stands still stays sharp. One copy and one blend per frame.
+  let trailTex: THREE.FramebufferTexture | null = null;
+  let trailLive = false;
+  const trailMat = new THREE.ShaderMaterial({
+    uniforms: { tPrev: { value: null as THREE.Texture | null }, keep: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D tPrev; uniform float keep; varying vec2 vUv; void main() { gl_FragColor = vec4(texture2D(tPrev, vUv).rgb, keep); }',
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const trailQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), trailMat);
+  trailQuad.frustumCulled = false;
+  const trailCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const _buf = new THREE.Vector2();
+  function dropTrail() {
+    trailTex?.dispose();
+    trailTex = null;
+    trailLive = false;
+  }
+  /** The picture is about to change as a whole (new build, camera cut): the blur starts over. */
+  function cutTrail() {
+    trail = 0;
+    trailLive = false;
+  }
+  function blendTrail() {
+    if (trail > 0 && trailTex && trailLive) {
+      trailMat.uniforms.tPrev.value = trailTex;
+      trailMat.uniforms.keep.value = trail;
+      const auto = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.render(trailQuad, trailCam);
+      renderer.autoClear = auto;
+    }
+    // nothing to blend now or next frame (slow speeds, a moving camera): no copy either
+    if (trail <= 0 && trailGoal <= 0) {
+      trailLive = false;
+      return;
+    }
+    renderer.getDrawingBufferSize(_buf);
+    if (!trailTex || trailTex.image.width !== _buf.x || trailTex.image.height !== _buf.y) {
+      dropTrail();
+      trailTex = new THREE.FramebufferTexture(_buf.x, _buf.y);
+    }
+    renderer.copyFramebufferToTexture(trailTex);
+    trailLive = true;
   }
   function popSlot(s: Slot | null, dt: number) {
     if (!s || s.pop >= 1) return false;
@@ -2772,6 +3110,15 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       }
     }
     renderer.render(scene, camera);
+    if (trail > 0 || trailLive || omega > 0) {
+      try {
+        blendTrail();
+      } catch (e) {
+        console.error('3D stage: motion blur disabled', e);
+        dropTrail();
+        trail = 0;
+      }
+    }
     placeHotspots();
     dirty = false;
     firstResolve();
@@ -2811,7 +3158,12 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     update(n) {
       const firstCfg = !cfg;
       cfg = n;
-      applyFinish(M, n);
+      cutTrail();
+      // first critical speed of every tube span: the estimate is for the longest one and goes with 1 / length²
+      const longest = Math.max(...n.sectionsMm, 1);
+      const nc = criticalSpeedRpm(n);
+      spanCritical = n.sectionsMm.map((mm) => nc * (longest / Math.max(mm, 1)) ** 2);
+      applyFinish(M, n, lowPower);
       if (labelPower !== n.powerHp) {
         labelPower = n.powerHp;
         const tex = optional('sticker texture', () => labelTexture(n.powerHp));
@@ -2834,12 +3186,19 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     },
     setSpin(on) {
       spin = on && !opts.reducedMotion;
-      controls.autoRotate = spin;
+      controls.autoRotate = spin && rpmGoal <= 0;
+      requestRender();
+    },
+    setRpm(rpm) {
+      rpmGoal = opts.reducedMotion || !Number.isFinite(rpm) ? 0 : Math.max(0, Math.min(20000, rpm));
+      // the turntable would smear the motion blur: it waits while the shaft turns
+      controls.autoRotate = spin && rpmGoal <= 0;
       requestRender();
     },
     setLabels(on) {
       if (labelsOn === on) return;
       labelsOn = on;
+      cutTrail();
       refit(false);
       requestRender();
     },
@@ -2847,6 +3206,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       const v = Math.max(0, Math.min(0.5, f));
       if (Math.abs(v - bottomInset) < 1e-4) return;
       bottomInset = v;
+      cutTrail();
       applyViewOffset();
       refit(true);
       requestRender();
@@ -2884,6 +3244,11 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       });
       for (const v of Object.values(M)) if (v && typeof (v as THREE.Material | THREE.Texture).dispose === 'function') (v as THREE.Material).dispose();
       M.label.map?.dispose();
+      M.ripples.forEach((t) => t.dispose());
+      twins.forEach((t) => t.dispose());
+      dropTrail();
+      trailMat.dispose();
+      trailQuad.geometry.dispose();
       arrowTex?.dispose();
       etchTex?.dispose();
       contact?.dispose();
@@ -2906,6 +3271,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       view(pos: [number, number, number], tgt: [number, number, number] = [0, 0, 0]) {
         setMode('free');
         tween = null;
+        cutTrail();
         camera.position.set(...pos);
         controls.target.set(...tgt);
         controls.update();
@@ -2914,6 +3280,9 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       },
       focus,
       fitAll: () => focus('all'),
+      /** Spin test at a shaft speed in rpm (0 stops), and its state for self-tests. */
+      spin: (rpm: number) => api.setRpm(rpm),
+      spinState: () => ({ rpmGoal, rpmNow, theta, omega, trail, floorNow, floorRest, floorSpin, spanX, spanCritical, bow: rotorFrame.bow.value.map((v) => v.z) }),
       /** Applies a config patch over the current build, like the configurator does (self-tests, screenshots). */
       async update(patch: Partial<NormalizedShaft>) {
         const { normalizeShaft } = await import('@cardanic/shared');

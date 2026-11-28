@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { LABELS, type NormalizedShaft } from '@cardanic/shared';
 import { Icon } from '../ui/Icon.tsx';
 import type { ShaftScene } from './scene.ts';
+import SpinTest, { spinRange } from './SpinTest.tsx';
 
 /** idle: phones wait for a tap (or the first configurator interaction) before loading three.js. */
 type Status = 'idle' | 'poster' | 'loading' | 'ready' | 'failed';
@@ -67,16 +68,34 @@ export default function Stage({ n, base, onShare, compact = false }: { n: Normal
   const [labels, setLabels] = useState(true);
   const [reduced, setReduced] = useState(false);
   const [view, setView] = useState<View>('all');
+  // spin test: the shaft itself turns at `rpm` while `testing`
+  const [testing, setTesting] = useState(false);
+  const [rpm, setRpm] = useState(0);
+  // a short stage (phones) gets the spin test as one slim row in place of the view buttons
+  const [slim, setSlim] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
   const startRef = useRef<() => void>(() => {});
 
-  // frame the shaft above the view buttons
+  // frame the shaft above the view buttons, and above the spin test panel while it is open
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => el.clientHeight && setInset(Math.min(0.4, CHIP_ROW / el.clientHeight)));
+    const measure = () => {
+      if (!el.clientHeight) return;
+      const short = el.clientHeight < 360;
+      setSlim(short);
+      const panel = panelRef.current?.offsetHeight ?? 0;
+      // narrow stages stack the panel on the view buttons; from md up it sits beside them
+      const stacked = !window.matchMedia('(min-width: 768px)').matches;
+      const covered = !panel ? CHIP_ROW : short ? panel + 14 : stacked ? CHIP_ROW + panel + 12 : Math.max(CHIP_ROW, panel + 28);
+      setInset(Math.min(0.45, covered / el.clientHeight));
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
+    if (panelRef.current) ro.observe(panelRef.current);
+    measure();
     return () => ro.disconnect();
-  }, []);
+  }, [testing, status]);
 
   useEffect(() => {
     const rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -168,6 +187,20 @@ export default function Stage({ n, base, onShare, compact = false }: { n: Normal
   useEffect(() => safe('inset', (s) => s.setBottomInset(inset)), [inset, status]);
   useEffect(() => safe('spin', (s) => s.setSpin(spin)), [spin, status]);
   useEffect(() => safe('labels', (s) => s.setLabels(labels)), [labels, status]);
+  // a folded stage (phones, scrolled away) hides the test: the shaft stops instead of turning unseen
+  useEffect(() => safe('spin test', (s) => s.setRpm(testing && !compact ? rpm : 0)), [rpm, testing, compact, status]);
+  // a new build can lower the top of the speed range
+  useEffect(() => {
+    if (testing && rpm > spinRange(n).max) setRpm(spinRange(n).max);
+  }, [n]);
+  const toggleTest = () => {
+    if (!testing) {
+      // run up to the speed the shaft sees in the car
+      const r = spinRange(n);
+      setRpm(Math.min(r.max, Math.max(800, Math.round(r.shaft / 50) * 50)));
+    }
+    setTesting(!testing);
+  };
 
   const ready = status === 'ready';
   const canFocus = ready && typeof sceneRef.current?.focus === 'function';
@@ -204,7 +237,7 @@ export default function Stage({ n, base, onShare, compact = false }: { n: Normal
       <div ref={labelsRef} class={`pointer-events-none absolute inset-0 ${ready ? '' : 'hidden'}`} aria-hidden="true" />
       <div class="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-[#0c0c0e] via-[#0c0c0e]/70 to-transparent md:h-24" aria-hidden="true" />
 
-      <div class="pointer-events-none absolute left-4 top-3 grid max-w-[calc(100%-11rem)] gap-1 sm:max-w-[calc(100%-18rem)] md:left-6 md:top-5">
+      <div class="pointer-events-none absolute left-4 top-3 grid max-w-[calc(100%-13.5rem)] gap-1 sm:max-w-[calc(100%-20.5rem)] md:left-6 md:top-5">
         <p class="hud-label flex items-center gap-2">
           <span class="h-1.5 w-1.5 rounded-full bg-signal" style={reduced ? undefined : { animation: 'pulse-dot 2.4s ease-in-out infinite' }} />
           Live model
@@ -220,6 +253,9 @@ export default function Stage({ n, base, onShare, compact = false }: { n: Normal
       <div class="glass absolute right-2 top-2 flex items-center gap-0.5 rounded-[2px] p-0.5 md:right-5 md:top-4">
         <button type="button" class={btn} disabled={!ready || reduced} onClick={() => setSpin(!spin)} aria-pressed={spin} aria-label={spin ? 'Stop idle spin' : 'Start idle spin'} title={spin ? 'Stop spin' : 'Idle spin'}>
           <Icon name={spin ? 'pause' : 'play'} size={18} />
+        </button>
+        <button type="button" class={`${btn} ${testing ? 'text-signal' : ''}`} disabled={!ready || reduced} onClick={toggleTest} aria-pressed={testing} aria-label={testing ? 'Stop spin test' : 'Spin test: turn the shaft at speed'} title={testing ? 'Stop spin test' : 'Spin test'}>
+          <Icon name="gauge" size={18} />
         </button>
         <button type="button" class={`${btn} hidden sm:grid ${labels ? 'text-bone' : ''}`} disabled={!ready} onClick={() => setLabels(!labels)} aria-pressed={labels} aria-label="Part labels" title="Part labels">
           <Icon name="tag" size={18} />
@@ -249,7 +285,7 @@ export default function Stage({ n, base, onShare, compact = false }: { n: Normal
         </button>
       </div>
 
-      {ready && !compact && views.length > 1 && (
+      {ready && !compact && views.length > 1 && !(testing && slim) && (
         <div role="group" aria-label="Camera view" class="glass absolute bottom-2 left-2 flex gap-0.5 rounded-[2px] p-0.5 md:bottom-4 md:left-5">
           {views.map((v) => (
             <button
@@ -263,7 +299,12 @@ export default function Stage({ n, base, onShare, compact = false }: { n: Normal
           ))}
         </div>
       )}
-      {ready && !compact && (
+      {ready && !compact && testing && (
+        <div ref={panelRef} class={slim ? 'absolute inset-x-2 bottom-2' : 'absolute inset-x-2 bottom-[4.25rem] md:inset-x-auto md:bottom-4 md:right-5 md:w-[min(34rem,calc(100%-18rem))]'}>
+          <SpinTest n={n} rpm={rpm} onRpm={setRpm} onClose={() => setTesting(false)} compact={slim} />
+        </div>
+      )}
+      {ready && !compact && !testing && (
         <p class="pointer-events-none absolute bottom-5 right-5 hidden text-[0.72rem] text-mute lg:block">Drag to orbit · Ctrl + scroll to zoom</p>
       )}
     </div>
