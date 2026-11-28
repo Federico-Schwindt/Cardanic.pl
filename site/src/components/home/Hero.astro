@@ -59,7 +59,7 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
     />
     <canvas data-hero-canvas class="absolute inset-0 h-full w-full opacity-0 transition-opacity duration-700" aria-hidden="true"></canvas>
 
-    <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(11,11,12,0.92)_0%,rgba(11,11,12,0.55)_34%,transparent_62%)] max-md:bg-[linear-gradient(0deg,rgba(11,11,12,0.98)_34%,rgba(11,11,12,0.2)_60%,rgba(11,11,12,0.25)_100%)]"></div>
+    <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(11,11,12,0.9)_0%,rgba(11,11,12,0.55)_26%,transparent_46%)] max-md:bg-[linear-gradient(0deg,rgba(11,11,12,0.98)_34%,rgba(11,11,12,0.2)_60%,rgba(11,11,12,0.25)_100%)]"></div>
     <div class="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-ink to-transparent"></div>
 
     <div class="wrap relative flex h-full flex-col justify-end pb-8 pt-24 md:justify-center md:pb-28">
@@ -188,38 +188,56 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
       current = wanted;
       const cw = canvas.width;
       const ch = canvas.height;
-      // desktop: cover, nudged right of the headline; phone: fit to width x1.75 at the top, above the text
-      const s = mobile ? (cw / img.naturalWidth) * 1.75 : Math.max(cw / img.naturalWidth, ch / img.naturalHeight);
-      const w = img.naturalWidth * s;
-      const h = img.naturalHeight * s;
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
       ctx.fillStyle = '#0b0b0c';
       ctx.fillRect(0, 0, cw, ch);
-      // phone: the film starts above the headline, then glides to the centre once the headline has faded
-      const k = smooth(0.08, 0.24, prog);
-      const y = mobile ? ch * 0.07 + ((ch - h) * 0.45 - ch * 0.07) * k : (ch - h) * 0.42;
-      const x = (cw - w) / 2 + (mobile ? 0 : cw * 0.1);
-      ctx.drawImage(img, x, y, w, h);
-      // feather every visible frame edge into the page black, so the film never shows a hard cut
+      // feather a frame edge into the page black, so the film never shows a hard cut
       const fade = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number) => {
         const g = ctx.createLinearGradient(x0, y0, x1, y1);
         g.addColorStop(0, '#0b0b0c');
-        g.addColorStop(0.35, 'rgba(11,11,12,0.82)');
+        g.addColorStop(0.4, 'rgba(11,11,12,0.7)');
         g.addColorStop(1, 'rgba(11,11,12,0)');
         ctx.fillStyle = g;
         ctx.fillRect(rx, ry, rw, rh);
       };
       if (mobile) {
+        // phone: fit to width x1.75 above the headline, then glide to the centre once the headline has faded
+        const s = (cw / iw) * 1.75;
+        const w = iw * s;
+        const h = ih * s;
+        const k = smooth(0.08, 0.24, prog);
+        const y = ch * 0.07 + ((ch - h) * 0.45 - ch * 0.07) * k;
+        ctx.drawImage(img, (cw - w) / 2, y, w, h);
         const fv = h * 0.22;
         fade(0, y, 0, y + fv, 0, 0, cw, y + fv);
         fade(0, y + h, 0, y + h - fv, 0, y + h - fv, cw, ch - (y + h - fv));
-      } else {
-        const left = Math.max(0, x);
-        const fl = cw * 0.24;
-        ctx.fillStyle = '#0b0b0c';
-        ctx.fillRect(0, 0, left, ch);
-        fade(left, 0, left + fl, 0, left, 0, fl, ch);
-        const fr = cw * 0.16;
-        fade(cw, 0, cw - fr, 0, cw - fr, 0, fr, ch);
+        return;
+      }
+      // desktop: keep the whole car to the right of the headline column, never under it and never off-screen
+      const px = cw / canvas.clientWidth;
+      const textEnd = (Math.max(40, (canvas.clientWidth - 1400) / 2 + 40) + 600) * px;
+      const pad = 24 * px;
+      const CAR = 0.6; // share of the frame width the car occupies in the opening shot
+      let s = Math.max(ch / ih, (cw * 0.7) / iw);
+      const avail = cw - pad - textEnd;
+      if (iw * s * CAR > avail) s = Math.max(avail / (iw * CAR), (ch * 0.78) / ih);
+      const w = iw * s;
+      const h = ih * s;
+      const cx = Math.min(textEnd + (w * CAR) / 2, cw - pad - (w * CAR) / 2);
+      const x = cx - w / 2;
+      const y = h > ch ? (ch - h) * 0.42 : (ch - h) / 2;
+      ctx.drawImage(img, x, y, w, h);
+      const fw = w * 0.18;
+      if (x > 0) ctx.fillRect(0, 0, x, ch);
+      fade(Math.max(0, x), 0, Math.max(0, x) + fw, 0, Math.max(0, x), 0, fw, ch);
+      const r = Math.min(cw, x + w);
+      fade(r, 0, r - Math.max(fw, cw * 0.08), 0, r - Math.max(fw, cw * 0.08), 0, Math.max(fw, cw * 0.08), ch);
+      if (r < cw) (ctx.fillStyle = '#0b0b0c'), ctx.fillRect(r, 0, cw - r, ch);
+      if (y > 0) {
+        const fh = h * 0.22;
+        fade(0, y, 0, y + fh, 0, 0, cw, y + fh);
+        fade(0, y + h, 0, y + h - fh, 0, y + h - fh, cw, ch - (y + h - fh));
       }
     }
     const load = (i: number) =>

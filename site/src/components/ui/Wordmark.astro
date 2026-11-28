@@ -1,10 +1,14 @@
 ---
+/** Cardanic logo (from the brand's own artwork, recoloured light-on-transparent for the dark site).
+ *  full = wordmark with the "High performance driveline" tagline. */
+import { asset } from '../../lib/url.ts';
+
 interface Props {
   class?: string;
+  full?: boolean;
 }
-const { class: cls = '' } = Astro.props;
+const { class: cls = '', full = false } = Astro.props;
+const [file, w, h] = full ? ['img/brand/cardanic-logo.webp', 741, 120] : ['img/brand/cardanic-wordmark.webp', 741, 64];
 ---
 
-<span class:list={['inline-flex items-baseline gap-2 select-none', cls]}>
-  <span class="text-[1.05rem] font-black tracking-[0.06em] leading-none" style="font-stretch:125%">CARDANIC</span>
-</span>
+<img src={asset(file)} width={w} height={h} alt="Cardanic" translate="no" decoding="async" class:list={['block select-none', full ? 'h-auto w-[260px] md:w-[300px]' : 'h-[15px] w-auto md:h-[18px]', cls]} />
