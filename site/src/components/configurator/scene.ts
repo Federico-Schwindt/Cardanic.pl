@@ -240,6 +240,35 @@ function applyFinish(m: Mats, n: NormalizedShaft) {
     Object.assign(t, { metalness: 0.3, roughness: 0.5, clearcoat: 0.55, clearcoatRoughness: 0.38 });
   }
   t.needsUpdate = true;
+  // yokes and weld beads are painted with the assembled shaft; bare metal tubes keep painted forgings
+  const gloss = n.finish === 'gloss_black';
+  Object.assign(m.paint, gloss ? { roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 } : { roughness: 0.5, clearcoat: 0.45, clearcoatRoughness: 0.32 });
+  const w = m.weld;
+  if (n.finish === 'raw_clear' && n.material !== 'carbon') {
+    w.color.copy(t.color);
+    Object.assign(w, { metalness: 1, roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.2 });
+  } else {
+    w.color.set(gloss ? 0x09090a : 0x101113);
+    Object.assign(w, { metalness: 0.1, roughness: gloss ? 0.32 : 0.55, clearcoat: gloss ? 1 : 0.3, clearcoatRoughness: gloss ? 0.08 : 0.4 });
+  }
+}
+
+/** Replaces the plain glTF materials of a real part with the viewer's physical materials, by material name. */
+function glbMaterial(m: Mats, name: string): THREE.Material | null {
+  const s = name.toLowerCase();
+  if (s.startsWith('paint')) return m.paint;
+  if (s.includes('steel_machined')) return m.machined;
+  if (s.includes('steel_faced')) return m.faced;
+  if (s.includes('steel_cup')) return m.cup;
+  if (s.includes('black_oxide') || s.includes('steel_cast')) return m.oxide;
+  if (s.includes('zinc_dark')) return m.zincDark;
+  if (s.includes('zinc')) return m.zinc;
+  if (s.includes('bronze')) return m.bronze;
+  if (s.includes('rubber_disc')) return m.rubberDisc;
+  if (s.includes('rubber_seal')) return m.seal;
+  if (s.includes('rubber') || s.includes('support_bush')) return m.rubber;
+  if (s.includes('support_bracket')) return m.zinc;
+  return null;
 }
 
 const supportMat = (m: Mats, s: SupportType | undefined) =>
@@ -617,10 +646,11 @@ function radiusNear(root: THREE.Object3D, x0: number, tol = 0.006) {
   return best;
 }
 
-function findLengthMm(root: THREE.Object3D): number | undefined {
+/** First positive numeric glTF extra with that key anywhere in the part. */
+function findExtraMm(root: THREE.Object3D, key: string): number | undefined {
   let out: number | undefined;
   root.traverse((o) => {
-    const v = Number((o.userData as Record<string, unknown>)?.length_mm);
+    const v = Number((o.userData as Record<string, unknown>)?.[key]);
     if (out === undefined && Number.isFinite(v) && v > 0) out = v;
   });
   return out;
@@ -631,6 +661,7 @@ class PartLibrary {
   private state = new Map<PartFile, Measured | null | 'loading'>();
   constructor(
     private base: string,
+    private mats: Mats,
     private onLoaded: () => void,
   ) {
     this.loader.setMeshoptDecoder(MeshoptDecoder);
@@ -665,17 +696,22 @@ class PartLibrary {
         if (m.isMesh) {
           m.castShadow = true;
           m.receiveShadow = true;
+          const src = m.material as THREE.Material;
+          m.userData.glbMaterial = src.name;
+          m.material = glbMaterial(this.mats, src.name) ?? src;
         }
       });
       const center = file === 'center_bearing';
-      const lenMm = findLengthMm(root);
+      const lenMm = findExtraMm(root, 'length_mm');
+      const weldMm = findExtraMm(root, 'weld_r_mm');
+      const weld2Mm = findExtraMm(root, 'weld_r2_mm');
       const span = center ? (lenMm ? lenMm / 1000 : Math.max(box.max.x, 0.05)) : undefined;
       const m: Measured = {
         root,
         len: center ? 0 : Math.max(-box.min.x, 0.01),
-        weldR: radiusNear(root, 0) || 0.031,
+        weldR: weldMm ? weldMm / 1000 : radiusNear(root, 0) || 0.031,
         span,
-        weldR2: center ? radiusNear(root, span!) || 0.031 : undefined,
+        weldR2: center ? (weld2Mm ? weld2Mm / 1000 : radiusNear(root, span!) || 0.031) : undefined,
         jointAt: center ? span! / 2 : undefined,
       };
       this.state.set(file, m);
@@ -688,22 +724,24 @@ class PartLibrary {
 
 /* ------------------------------------------------------------------ tube */
 
+/** Tube run from weld to weld: a short parallel neck at each end, then a swage to the full diameter. */
 function tubeGeometry(len: number, R: number, rA: number, rB: number) {
   const pts: THREE.Vector2[] = [];
-  const swA = Math.min(len * 0.3, Math.max(0.022, Math.abs(R - rA) * 3.4));
-  const swB = Math.min(len * 0.3, Math.max(0.022, Math.abs(R - rB) * 3.4));
-  const bead = 0.0022;
-  pts.push(new THREE.Vector2(0.0004, 0), new THREE.Vector2(rA, 0), new THREE.Vector2(rA + bead, 0.0025), new THREE.Vector2(rA, 0.005));
-  for (let i = 1; i <= 10; i++) {
-    const u = i / 10;
-    pts.push(new THREE.Vector2(rA + (R - rA) * smooth(u), 0.005 + (swA - 0.005) * u));
+  const neckA = Math.abs(R - rA) > 0.0008 ? 0.01 : 0.002;
+  const neckB = Math.abs(R - rB) > 0.0008 ? 0.01 : 0.002;
+  const swA = Math.min(len * 0.32 - neckA, Math.max(0.018, Math.abs(R - rA) * 3.6));
+  const swB = Math.min(len * 0.32 - neckB, Math.max(0.018, Math.abs(R - rB) * 3.6));
+  pts.push(new THREE.Vector2(0.0004, 0), new THREE.Vector2(rA, 0));
+  for (let i = 0; i <= 12; i++) {
+    const u = i / 12;
+    pts.push(new THREE.Vector2(rA + (R - rA) * smooth(u), neckA + swA * u));
   }
-  for (let i = 0; i <= 10; i++) {
-    const u = i / 10;
-    pts.push(new THREE.Vector2(R + (rB - R) * smooth(u), len - swB + (swB - 0.005) * u));
+  for (let i = 0; i <= 12; i++) {
+    const u = i / 12;
+    pts.push(new THREE.Vector2(R + (rB - R) * smooth(u), len - neckB - swB + swB * u));
   }
-  pts.push(new THREE.Vector2(rB + bead, len - 0.0025), new THREE.Vector2(rB, len), new THREE.Vector2(0.0004, len));
-  const segs = 72;
+  pts.push(new THREE.Vector2(rB, len), new THREE.Vector2(0.0004, len));
+  const segs = 80;
   const geo = new THREE.LatheGeometry(pts, segs);
   // metric UVs so carbon weave and brushing keep their scale on any length
   const arc: number[] = [0];
@@ -717,6 +755,27 @@ function tubeGeometry(len: number, R: number, rA: number, rB: number) {
     uv.setXY(k, (i / segs) * Math.round(circ), arc[j] / TILE);
   }
   uv.needsUpdate = true;
+  geo.rotateZ(-Math.PI / 2);
+  return geo;
+}
+
+/**
+ * Circumferential weld bead where a tube meets a part (centred on the weld at x = 0, the part on the -X side).
+ * r = tube radius at the weld; the bead rises from the part's neck (about 2 mm under r) over the joint onto the tube.
+ */
+function beadGeometry(r: number) {
+  const pts: THREE.Vector2[] = [];
+  const w = 0.0042;
+  const top = r + 0.0018;
+  const N = 14;
+  pts.push(new THREE.Vector2(r - 0.0034, -w));
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const base = r - 0.0024 + 0.0022 * t;
+    pts.push(new THREE.Vector2(base + (top - base) * Math.pow(Math.sin(Math.PI * t), 0.75), -w + 2 * w * t));
+  }
+  pts.push(new THREE.Vector2(r - 0.0012, w));
+  const geo = new THREE.LatheGeometry(pts, 96);
   geo.rotateZ(-Math.PI / 2);
   return geo;
 }
@@ -1210,4 +1269,83 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
   document.addEventListener('visibilitychange', onVis);
   const ro = new ResizeObserver(resize);
   ro.observe(canvas);
-  re
+  resize();
+
+  const onFonts = () => {
+    labelPower = -1;
+    if (cfg) api.update(cfg);
+  };
+  document.fonts?.ready.then(onFonts).catch(() => {});
+
+  const api: ShaftScene = {
+    update(n) {
+      const firstCfg = !cfg;
+      const lengthChanged = cfg && cfg.lengthMm !== n.lengthMm;
+      cfg = n;
+      applyFinish(M, n);
+      if (labelPower !== n.powerHp) {
+        M.label.map?.dispose();
+        M.label.map = labelTexture(n.powerHp);
+        M.label.needsUpdate = true;
+        labelPower = n.powerHp;
+      }
+      rebuildParts(n);
+      goal = computeLayout(n);
+      if (!cur || opts.reducedMotion) cur = { ...goal, splits: goal.splits.slice(), spans: goal.spans.slice(), joints: goal.joints.slice(), cR1: goal.cR1.slice(), cR2: goal.cR2.slice() };
+      applyLayout();
+      hotspotText(n);
+      if (firstCfg) frame(true);
+      else if (lengthChanged && !userMoved) frame(false);
+      dirty = true;
+    },
+    setSpin(on) {
+      spin = on && !opts.reducedMotion;
+      controls.autoRotate = spin;
+      dirty = true;
+    },
+    setLabels(on) {
+      labelsOn = on;
+      dirty = true;
+    },
+    setBottomInset(f) {
+      bottomInset = Math.max(0, Math.min(0.5, f));
+      applyViewOffset();
+      if (!userMoved) frame(false);
+      dirty = true;
+    },
+    zoom(factor) {
+      const off = camera.position.clone().sub(controls.target);
+      const d = Math.max(controls.minDistance, Math.min(controls.maxDistance, off.length() * factor));
+      userMoved = true;
+      const pos = controls.target.clone().add(off.setLength(d));
+      if (opts.reducedMotion) camera.position.copy(pos);
+      else camGoal = { pos, tgt: controls.target.clone() };
+      dirty = true;
+    },
+    resetView() {
+      userMoved = false;
+      frame(true);
+    },
+    dispose() {
+      disposed = true;
+      stop();
+      io.disconnect();
+      ro.disconnect();
+      document.removeEventListener('visibilitychange', onVis);
+      canvas.removeEventListener('wheel', onWheel, { capture: true });
+      controls.dispose();
+      for (const el of hot.values()) el.remove();
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) m.geometry?.dispose();
+      });
+      for (const v of Object.values(M)) if (v && typeof (v as THREE.Material | THREE.Texture).dispose === 'function') (v as THREE.Material).dispose();
+      reflector?.dispose();
+      envTex.dispose();
+      pmrem.dispose();
+      renderer.dispose();
+    },
+  };
+  start();
+  return api;
+}
