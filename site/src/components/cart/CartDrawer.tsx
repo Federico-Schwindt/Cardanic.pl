@@ -73,7 +73,7 @@ export default function CartDrawer({ base, catalog = [], zones, waText }: Props)
   );
 
   return (
-    <div class={`fixed inset-0 z-50 ${open ? '' : 'pointer-events-none'}`} aria-hidden={!open}>
+    <div class={`fixed inset-0 z-50 ${open ? '' : 'pointer-events-none'}`} aria-hidden={!open} {...(open ? {} : { inert: true })}>
       <div
         class={`absolute inset-0 bg-ink/70 transition-opacity duration-300 ${open ? 'opacity-100' : 'opacity-0'}`}
         onClick={() => $cartOpen.set(false)}

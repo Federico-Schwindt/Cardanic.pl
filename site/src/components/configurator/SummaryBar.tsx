@@ -97,7 +97,6 @@ export function ActionBar({ s, primary, issues = [] }: { s: Summary; primary: Pr
         <button
           type="button"
           data-cfg-primary
-          aria-label={primary.short ? primary.label : undefined}
           class={`btn h-11 shrink-0 gap-2 px-4 text-[0.9rem] ${primary.tone === 'fix' ? 'btn-ghost border-err/70' : 'btn-primary'}`}
           onClick={primary.onClick}
         >
@@ -105,7 +104,7 @@ export function ActionBar({ s, primary, issues = [] }: { s: Summary; primary: Pr
           {(primary.icon === 'bag' || primary.icon === 'check') && <Icon name={primary.icon} size={17} />}
           {primary.short && primary.sub ? (
             <>
-              <span class="grid text-left leading-[1.1] sm:hidden" aria-hidden="true">
+              <span class="grid text-left leading-[1.1] sm:hidden">
                 <span>{primary.short}</span>
                 <span class="text-[0.72rem] font-semibold">{primary.sub}</span>
               </span>

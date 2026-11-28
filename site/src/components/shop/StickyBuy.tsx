@@ -35,6 +35,7 @@ export default function StickyBuy({ slug, name, shortName, priceEur, priceFrom, 
     <div
       class={`fixed inset-x-0 bottom-0 z-40 border-t border-line bg-ink-2/95 backdrop-blur-md transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] md:hidden ${show ? 'translate-y-0' : 'pointer-events-none translate-y-full'}`}
       aria-hidden={!show}
+      {...(show ? {} : { inert: true })}
     >
       <div class="flex items-center gap-3 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
         <div class="min-w-0 flex-1">

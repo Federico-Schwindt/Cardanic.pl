@@ -251,7 +251,8 @@ const faq = [
       </div>
     </div>
     <div class="relative lg:col-span-7">
-      <a href={url('custom')} class="group block border border-line-strong bg-[#0d0e10] shadow-[0_50px_90px_-40px_rgba(0,0,0,0.95)] transition-colors duration-300 hover:border-signal/60" aria-label="Open the configurator">
+      <a href={url('custom')} class="group block border border-line-strong bg-[#0d0e10] shadow-[0_50px_90px_-40px_rgba(0,0,0,0.95)] transition-colors duration-300 hover:border-signal/60">
+        <span class="sr-only">Open the configurator.</span>
         <div class="flex items-center justify-between gap-4 border-b border-line px-4 py-3 sm:px-5">
           <p class="mono flex min-w-0 items-center gap-2.5 truncate text-[0.72rem] text-mute">
             <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-signal"></span>
@@ -295,7 +296,7 @@ const faq = [
       {
         steps.map(([t, d], i) => (
           <li class="bg-label p-6 lg:min-h-[240px]">
-            <p class="numeral text-[2.4rem] text-signal">{String(i + 1).padStart(2, '0')}</p>
+            <p class="numeral text-[2.4rem] text-[#e04a0a]">{String(i + 1).padStart(2, '0')}</p>
             <p class="mt-6 text-lg font-semibold">{t}</p>
             <p class="mt-2 text-sm leading-relaxed text-[#5d5d58]">{d}</p>
           </li>
