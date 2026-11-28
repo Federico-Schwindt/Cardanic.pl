@@ -1,5 +1,6 @@
 ---
 import '../styles/global.css';
+import archivoLatin from '../assets/fonts/archivo-latin.woff2?url';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import CartDrawer from '../components/cart/CartDrawer.tsx';
@@ -19,7 +20,7 @@ interface Props {
   /** Prefilled text for the floating WhatsApp button (product pages pass SKU and OE). */
   whatsapp?: string;
 }
-const { title, description = 'Custom and reinforced driveshafts for 1000HP+ builds and OEM+ fitment. Engineered and balanced in Poland, shipped worldwide.', image = 'img/hero/hero-fallback-1440.webp', overlayHeader = false, bare = false, whatsapp } = Astro.props;
+const { title, description = 'Custom and reinforced driveshafts for 1000HP+ builds and OEM+ fitment. Engineered and balanced in Poland, shipped worldwide.', image = 'img/hero/poster-1600.webp', overlayHeader = false, bare = false, whatsapp } = Astro.props;
 const { settings, products } = await getCatalog();
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const path = Astro.url.pathname.replace(base, '') || '/';
@@ -57,6 +58,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta property="og:type" content="website" />
     <meta property="og:image" content={new URL(asset(image), Astro.site)} />
     <link rel="icon" href={asset('favicon.svg')} type="image/svg+xml" />
+    <link rel="preload" href={archivoLatin} as="font" type="font/woff2" crossorigin />
     <link rel="preconnect" href={API_URL} crossorigin />
     <script is:inline define:vars={{ rate: settings.eur_pln_rate, api: API_URL }}>
       window.CDN = { rate, api };

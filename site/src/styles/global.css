@@ -1,6 +1,24 @@
-@import '@fontsource-variable/archivo/wdth.css';
-@import '@fontsource-variable/jetbrains-mono/wght.css';
 @import 'tailwindcss';
+
+/* Archivo, self-hosted and slimmed by tools/subset-fonts.py (wght 400-800, wdth 100-125). */
+@font-face {
+  font-family: 'Archivo Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 800;
+  font-stretch: 100% 125%;
+  src: url('../assets/fonts/archivo-latin.woff2') format('woff2-variations'), url('../assets/fonts/archivo-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212;
+}
+@font-face {
+  font-family: 'Archivo Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 800;
+  font-stretch: 100% 125%;
+  src: url('../assets/fonts/archivo-pl.woff2') format('woff2-variations'), url('../assets/fonts/archivo-pl.woff2') format('woff2');
+  unicode-range: U+0104-0107, U+0118-0119, U+0141-0144, U+015A-015B, U+0179-017C;
+}
 
 /* Cardanic design tokens. Dark-only theme: the brand lives on black (logo, workshop, Instagram). */
 @theme {
@@ -21,7 +39,7 @@
   --color-err: #ff5a5a;
 
   --font-sans: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', monospace;
+  --font-mono: ui-monospace, 'SF Mono', 'SFMono-Regular', 'Cascadia Mono', 'Roboto Mono', Menlo, Consolas, monospace;
 
   --radius-xs: 2px;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);

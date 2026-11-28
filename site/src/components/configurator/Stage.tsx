@@ -85,7 +85,10 @@ export default function Stage({ n, base, bottomInset, onShare }: { n: Normalized
           s.setSpin(!rm);
           requestAnimationFrame(() => !cancelled && setStatus('ready'));
         })
-        .catch(() => !cancelled && setStatus('failed'));
+        .catch((e) => {
+          console.error('3D stage failed', e);
+          if (!cancelled) setStatus('failed');
+        });
     };
     // three.js and part meshes load only after first paint, in idle time
     const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;

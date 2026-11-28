@@ -798,65 +798,232 @@ type Layout = {
 
 type Slot = { sig: string; obj: THREE.Object3D; m: Measured; pop: number; baseScale: THREE.Vector3; mirror: boolean };
 
+/**
+ * Product-studio environment for reflections: dark room, a long overhead softbox along the shaft (the streak on the
+ * tube and the yokes), a key box front left, a dim fill right and thin rim strips behind.
+ */
+function studioEnvironment() {
+  const env = new THREE.Scene();
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+  const room = new THREE.BoxGeometry(14, 8, 14);
+  geos.push(room);
+  const wall = new THREE.MeshBasicMaterial({ color: 0x17181b, side: THREE.BackSide });
+  mats.push(wall);
+  const r = new THREE.Mesh(room, wall);
+  r.position.y = 2.5;
+  env.add(r);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshBasicMaterial({ color: 0x0b0b0c }));
+  geos.push(floor.geometry);
+  mats.push(floor.material);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -1.4;
+  env.add(floor);
+  const panel = (w: number, h: number, k: number, pos: [number, number, number], color = 0xffffff) => {
+    const g = new THREE.PlaneGeometry(w, h);
+    const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide });
+    geos.push(g);
+    mats.push(m);
+    const p = new THREE.Mesh(g, m);
+    p.position.set(...pos);
+    p.lookAt(0, 0, 0);
+    env.add(p);
+  };
+  panel(8, 1.1, 7, [0, 5, 0.9]);
+  panel(2.6, 2.2, 4.2, [-4.2, 2.6, 4.4]);
+  panel(2.8, 1.6, 1.4, [4.6, 1.4, 3.8], 0xfff2e6);
+  panel(7, 0.3, 5, [0, 2.4, -5.2], 0xe4ecff);
+  panel(0.35, 3.2, 3, [-6, 1.6, -1.2]);
+  panel(0.35, 3.2, 3, [6, 1.6, -1.2]);
+  return {
+    env,
+    dispose() {
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+    },
+  };
+}
+
+/**
+ * Contact shadow: depth of everything above the floor seen from the floor, blurred twice and laid on the floor.
+ * Re-rendered only when the layout changes (the camera orbits, the shaft does not move).
+ */
+function contactShadow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, floorY: number, res: number, hide: (THREE.Object3D | null)[]) {
+  const W = 3.4;
+  const D = 0.9;
+  const H = 0.42;
+  const target = new THREE.WebGLRenderTarget(res, Math.round((res * D) / W));
+  const blurTarget = new THREE.WebGLRenderTarget(target.width, target.height);
+  target.texture.generateMipmaps = blurTarget.texture.generateMipmaps = false;
+  const group = new THREE.Group();
+  group.position.y = floorY + 0.0006;
+  const geo = new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2);
+  const planeMat = new THREE.MeshBasicMaterial({ map: target.texture, transparent: true, opacity: 0.9, depthWrite: false });
+  const plane = new THREE.Mesh(geo, planeMat);
+  plane.renderOrder = 1;
+  plane.scale.y = -1;
+  group.add(plane);
+  const blurPlane = new THREE.Mesh(geo);
+  blurPlane.visible = false;
+  group.add(blurPlane);
+  const cam = new THREE.OrthographicCamera(-W / 2, W / 2, D / 2, -D / 2, 0, H);
+  cam.rotation.x = Math.PI / 2;
+  group.add(cam);
+  const depth = new THREE.MeshDepthMaterial();
+  depth.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      'gl_FragColor = vec4( vec3( 1.0 - fragCoordZ ), opacity );',
+      'gl_FragColor = vec4( vec3( 0.0 ), pow( 1.0 - fragCoordZ, 1.6 ) * 1.25 );',
+    );
+  };
+  depth.depthTest = false;
+  depth.depthWrite = false;
+  const hBlur = new THREE.ShaderMaterial(HorizontalBlurShader);
+  const vBlur = new THREE.ShaderMaterial(VerticalBlurShader);
+  hBlur.depthTest = vBlur.depthTest = false;
+  scene.add(group);
+  const blur = (amount: number) => {
+    blurPlane.visible = true;
+    blurPlane.material = hBlur;
+    hBlur.uniforms.tDiffuse.value = target.texture;
+    hBlur.uniforms.h.value = amount / target.width;
+    renderer.setRenderTarget(blurTarget);
+    renderer.render(blurPlane, cam);
+    blurPlane.material = vBlur;
+    vBlur.uniforms.tDiffuse.value = blurTarget.texture;
+    vBlur.uniforms.v.value = amount / target.height;
+    renderer.setRenderTarget(target);
+    renderer.render(blurPlane, cam);
+    blurPlane.visible = false;
+  };
+  const api = {
+    dirty: true,
+    setLength(L: number) {
+      group.scale.x = Math.max(1, (L + 0.5) / W);
+      api.dirty = true;
+    },
+    render() {
+      const bg = scene.background;
+      const fog = scene.fog;
+      const hidden = [...hide, plane].filter((o): o is THREE.Object3D => !!o && o.visible);
+      scene.background = null;
+      scene.fog = null;
+      hidden.forEach((o) => (o.visible = false));
+      scene.overrideMaterial = depth;
+      const clear = renderer.getClearAlpha();
+      try {
+        renderer.setClearAlpha(0);
+        renderer.setRenderTarget(target);
+        renderer.clear();
+        renderer.render(scene, cam);
+        scene.overrideMaterial = null;
+        blur(3.2);
+        blur(1.2);
+      } finally {
+        scene.overrideMaterial = null;
+        renderer.setRenderTarget(null);
+        renderer.setClearAlpha(clear);
+        hidden.forEach((o) => (o.visible = true));
+        scene.background = bg;
+        scene.fog = fog;
+        api.dirty = false;
+      }
+    },
+    dispose() {
+      scene.remove(group);
+      [target, blurTarget, geo, planeMat, depth, hBlur, vBlur].forEach((d) => d.dispose());
+    },
+  };
+  return api;
+}
+
+/** Runs an optional feature; a failure is logged and the stage carries on without it. */
+function optional<T>(what: string, fn: () => T): T | null {
+  try {
+    return fn();
+  } catch (e) {
+    console.error(`3D stage: ${what} disabled`, e);
+    return null;
+  }
+}
+
 export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions): Promise<ShaftScene> {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+  const cleanup: (() => void)[] = [];
+  try {
+    return await buildShaftScene(canvas, opts, true, cleanup);
+  } catch (e) {
+    console.error('3D stage: high quality renderer failed, retrying in safe mode', e);
+    cleanup.splice(0).forEach((f) => optional('cleanup', f));
+    return buildShaftScene(canvas, opts, false, cleanup);
+  }
+}
+
+async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq: boolean, cleanup: (() => void)[]): Promise<ShaftScene> {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: hq, alpha: false, powerPreference: hq ? 'high-performance' : 'default' });
+  cleanup.push(() => renderer.dispose());
   const small = window.matchMedia('(max-width: 767px)').matches;
-  const lowPower = small || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) < 4;
+  const lowPower = !hq || small || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) < 4;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPower ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMappingExposure = 1.45;
+  renderer.shadowMap.enabled = hq;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(BG);
   scene.fog = new THREE.Fog(BG, 3, 9);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  const envTex = pmrem.fromScene(room, 0.04).texture;
-  room.dispose?.();
+  const envTex = optional('studio environment', () => {
+    const studio = studioEnvironment();
+    const tex = pmrem.fromScene(studio.env, 0.03).texture;
+    studio.dispose();
+    return tex;
+  });
   scene.environment = envTex;
-  scene.environmentIntensity = 0.5;
+  scene.environmentIntensity = 0.85;
 
   const camera = new THREE.PerspectiveCamera(28, 1, 0.02, 40);
   const DEFAULT_DIR = new THREE.Vector3(-0.3, 0.27, 1).normalize();
 
-  // lights: key with soft shadow, cool rim, warm low fill
-  const key = new THREE.DirectionalLight(0xffffff, 2.4);
+  // lights: soft key with shadow (self-shadowing of the joints), cool rim from behind, warm low fill
+  const key = new THREE.DirectionalLight(0xffffff, 1.9);
   key.position.set(0.8, 3.2, 1.6);
-  key.castShadow = true;
+  key.castShadow = hq;
   key.shadow.mapSize.set(lowPower ? 1024 : 2048, lowPower ? 1024 : 2048);
   Object.assign(key.shadow.camera, { left: -1.7, right: 1.7, top: 1.1, bottom: -1.1, near: 0.5, far: 7 });
-  key.shadow.radius = 7;
-  key.shadow.bias = -0.0004;
-  key.shadow.normalBias = 0.02;
+  key.shadow.radius = 4;
+  key.shadow.bias = -0.0003;
+  key.shadow.normalBias = 0.012;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xdfe8ff, 1.6);
+  const rim = new THREE.DirectionalLight(0xdfe8ff, 1.5);
   rim.position.set(-2.4, 1.4, -2.6);
   scene.add(rim);
-  const warm = new THREE.DirectionalLight(0xff8a50, 0.35);
+  const warm = new THREE.DirectionalLight(0xffb48a, 0.3);
   warm.position.set(2.5, 0.3, -1.5);
   scene.add(warm);
-  scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x08080a, 0.25));
+  scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x08080a, envTex ? 0.2 : 0.6));
 
-  // floor: faint mirror under a translucent matte layer that also takes the shadow
+  // floor: faint mirror under a translucent matte layer, with a blurred contact shadow straight under the shaft
   const FLOOR_Y = -0.165;
-  let reflector: Reflector | null = null;
-  if (!lowPower) {
-    const rw = Math.round((canvas.clientWidth || 800) * 0.5);
-    const rh = Math.round((canvas.clientHeight || 500) * 0.5);
-    reflector = new Reflector(new THREE.PlaneGeometry(14, 14), { color: 0x8a8a8a, textureWidth: rw, textureHeight: rh, clipBias: 0.003 });
-    reflector.rotation.x = -Math.PI / 2;
-    reflector.position.y = FLOOR_Y - 0.0008;
-    scene.add(reflector);
-  }
+  const reflector = lowPower
+    ? null
+    : optional('floor reflection', () => {
+        const rw = Math.round((canvas.clientWidth || 800) * 0.5);
+        const rh = Math.round((canvas.clientHeight || 500) * 0.5);
+        const r = new Reflector(new THREE.PlaneGeometry(14, 14), { color: 0x8a8a8a, textureWidth: rw, textureHeight: rh, clipBias: 0.003 });
+        r.rotation.x = -Math.PI / 2;
+        r.position.y = FLOOR_Y - 0.0008;
+        scene.add(r);
+        return r;
+      });
   const floorMat = new THREE.MeshStandardMaterial({ color: BG, roughness: 0.92, metalness: 0, transparent: !!reflector, opacity: reflector ? 0.9 : 1 });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = FLOOR_Y;
-  floor.receiveShadow = true;
   scene.add(floor);
+
+  let contact = optional('contact shadow', () => contactShadow(renderer, scene, FLOOR_Y, lowPower ? 512 : 1024, [floor, reflector]));
 
   const M = makeMaterials();
   const shaft = new THREE.Group();
@@ -895,6 +1062,7 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
   controls.addEventListener('change', () => (dirty = true));
 
   const tubes: THREE.Mesh[] = [];
+  const beads: THREE.Mesh[] = [];
   const label = new THREE.Mesh(new THREE.BufferGeometry(), M.label);
   label.castShadow = false;
   shaft.add(label);
@@ -907,9 +1075,12 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
   let cur: Layout | null = null;
   let goal: Layout | null = null;
 
-  const lib = new PartLibrary(opts.base, () => {
+  const lib = new PartLibrary(opts.base, M, () => {
     if (cfg) {
       rebuildParts(cfg, true);
+      goal = computeLayout(cfg);
+      if (opts.reducedMotion || !cur) cur = cloneLayout(goal);
+      applyLayout();
       dirty = true;
     }
   });
@@ -932,31 +1103,47 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
     }
     const kind = end === 'slip_yoke' ? 'slip' : end === 'weld_yoke' ? 'weld' : 'flange';
     if (joint === 'double_cardan') {
+      // CV head with a round flange (sized as a 1350); other double cardan ends stay procedural
+      const g = kind === 'flange' ? lib.get('double_cardan') : undefined;
+      if (g) return { sig: 'glb:double_cardan', m: g, scale: 1 };
       return { sig: `p:dc:${kind}:${fit.flange}:${fit.splines}:${fit.splineDiaMm}`, m: buildUJEnd(M, kind, fit, 2), scale: 1 };
     }
-    const file: PartFile | null = kind === 'slip' ? 'ujoint_end_slip' : kind === 'flange' ? 'ujoint_end_flange' : null;
-    const g = file ? lib.get(file) : undefined;
+    const file: PartFile =
+      kind === 'slip'
+        ? 'ujoint_end_slip'
+        : kind === 'weld'
+          ? 'ujoint_end_weld'
+          : fit.flange === 'round_6'
+            ? 'ujoint_end_flange6'
+            : fit.flange === 'lobed_4arm'
+              ? 'ujoint_end_flange_lobed'
+              : 'ujoint_end_flange';
+    const g = lib.get(file);
     if (g) return { sig: `glb:${file}:${s}`, m: g, scale: s };
     return { sig: `p:uj:${kind}:${fit.flange}:${fit.splines}:${fit.splineDiaMm}:${s}`, m: buildUJEnd(M, kind, fit), scale: s };
   }
 
-  function centerPart(n: NormalizedShaft, i: number): { sig: string; m: Measured } {
+  function centerPart(n: NormalizedShaft, i: number): { sig: string; m: Measured; scale: number } {
     const support = i === 0 ? n.centerSupport : n.centerSupport2;
     const sig = `${n.centerJoint}:${support}:${n.accentSupports}`;
     if (isUJ(n.centerJoint)) {
       const g = lib.get('center_bearing');
-      if (g) return { sig: `glb:${sig}`, m: g };
+      const s = SERIES_SCALE[n.centerJoint] ?? 1;
+      if (g) return { sig: `glb:${sig}`, m: g, scale: s };
     }
-    return { sig: `p:${sig}`, m: buildCenter(M, n.centerJoint, support, n.accentSupports) };
+    return { sig: `p:${sig}`, m: buildCenter(M, n.centerJoint, support, n.accentSupports), scale: 1 };
   }
 
+  /** Cushion takes the selected support (OEM rubber, orange PU); the housing is zinc (OEM), billet (PU) or black anodised (JXB). */
   function styleGlbCenter(obj: THREE.Object3D, support: SupportType | undefined, accent: boolean) {
     obj.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const name = `${mesh.name} ${(mesh.material as THREE.Material)?.name ?? ''}`.toLowerCase();
-      if (/bush|pu\b|poly|rubber|insert|elast|donut|isolator/.test(name)) mesh.material = support === 'jxb' ? M.rubber : supportMat(M, support);
-      else if (/bracket|strap|mount|housing|carrier/.test(name)) mesh.material = accent ? M.accent : support === 'jxb' ? M.billet : (mesh.material as THREE.Material);
+      const name = `${mesh.name} ${mesh.userData.glbMaterial ?? ''}`.toLowerCase();
+      const bush = /support_bush|\bbush|\bpu\b|poly|insert|elast|donut|isolator/.test(name) || (/rubber/.test(name) && !/boot|seal|disc/.test(name));
+      if (bush) mesh.material = support === 'jxb' ? M.rubber : supportMat(M, support);
+      else if (/bracket|strap|mount|housing|carrier/.test(name))
+        mesh.material = accent ? M.accent : support === 'jxb' ? M.anodized : support === 'cardanic_pu' || support === 'cardanic_pu95' ? M.billetBare : M.zinc;
     });
   }
 
@@ -989,12 +1176,15 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
     const r = endPart(n.rearJoint, n.rearEnd, n.rearFitting);
     rear = makeSlot(rear, r.sig, r.m, r.scale, true, force && r.sig.startsWith('glb:') !== rear?.sig.startsWith('glb:'));
     const count = n.construction === 'three_piece' ? 2 : n.construction === 'two_piece' ? 1 : 0;
-    while (centers.length > count) disposeObj(centers.pop()!.obj, true);
+    while (centers.length > count) {
+      const c = centers.pop()!;
+      disposeObj(c.obj, !c.sig.startsWith('glb:'));
+    }
     for (let i = 0; i < count; i++) {
       const c = centerPart(n, i);
       const support = i === 0 ? n.centerSupport : n.centerSupport2;
       const prev = centers[i] ?? null;
-      const slot = makeSlot(prev, c.sig, c.m, 1, false, false, c.sig.startsWith('glb:') ? (o) => styleGlbCenter(o, support, n.accentSupports) : undefined);
+      const slot = makeSlot(prev, `${c.sig}:${c.scale}`, c.m, c.scale, false, false, c.sig.startsWith('glb:') ? (o) => styleGlbCenter(o, support, n.accentSupports) : undefined);
       if (!prev) slot.pop = opts.reducedMotion ? 1 : 0;
       centers[i] = slot;
     }
@@ -1020,12 +1210,14 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
       rearLen: rear!.m.len * rs,
       frontR: front!.m.weldR * fs,
       rearR: rear!.m.weldR * rs,
-      spans: centers.map((c) => c.m.span ?? 0.15),
-      joints: centers.map((c) => c.m.jointAt ?? (c.m.span ?? 0.15) / 2),
-      cR1: centers.map((c) => c.m.weldR),
-      cR2: centers.map((c) => c.m.weldR2 ?? c.m.weldR),
+      spans: centers.map((c) => (c.m.span ?? 0.15) * c.baseScale.y),
+      joints: centers.map((c) => (c.m.jointAt ?? (c.m.span ?? 0.15) / 2) * c.baseScale.y),
+      cR1: centers.map((c) => c.m.weldR * c.baseScale.y),
+      cR2: centers.map((c) => (c.m.weldR2 ?? c.m.weldR) * c.baseScale.y),
     };
   }
+
+  const cloneLayout = (l: Layout): Layout => ({ ...l, splits: l.splits.slice(), spans: l.spans.slice(), joints: l.joints.slice(), cR1: l.cR1.slice(), cR2: l.cR2.slice() });
 
   const lerpArr = (a: number[], b: number[], k: number) => (a.length === b.length ? a.map((v, i) => v + (b[i] - v) * k) : b.slice());
 
@@ -1077,14 +1269,42 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
       tubes.push(t);
       shaft.add(t);
     }
+    while (beads.length > runs.length * 2) {
+      const b = beads.pop()!;
+      b.geometry.dispose();
+      shaft.remove(b);
+    }
+    while (beads.length < runs.length * 2) {
+      const b = new THREE.Mesh(new THREE.BufferGeometry(), M.weld);
+      b.castShadow = true;
+      b.receiveShadow = true;
+      b.userData.r = -1;
+      beads.push(b);
+      shaft.add(b);
+    }
+    const setBead = (b: THREE.Mesh, x: number, r: number, mirror: boolean) => {
+      if (Math.abs(b.userData.r - r) > 1e-5) {
+        b.geometry.dispose();
+        b.geometry = beadGeometry(r);
+        b.userData.r = r;
+      }
+      b.position.x = x;
+      b.scale.x = mirror ? -1 : 1;
+    };
+    M.ripple.repeat.set(Math.max(8, Math.round((2 * Math.PI * cur.R) / 0.0064)), 1);
     let longest = 0;
     runs.forEach(([a, b, rA, rB], i) => {
       const len = Math.max(b - a, 0.03);
+      const ra = Math.min(rA, cur!.R * 1.6);
+      const rb = Math.min(rB, cur!.R * 1.6);
       tubes[i].geometry.dispose();
-      tubes[i].geometry = tubeGeometry(len, cur!.R, Math.min(rA, cur!.R * 1.4), Math.min(rB, cur!.R * 1.4));
+      tubes[i].geometry = tubeGeometry(len, cur!.R, ra, rb);
       tubes[i].position.x = a;
+      setBead(beads[2 * i], a, ra, false);
+      setBead(beads[2 * i + 1], a + len, rb, true);
       if (len > runs[longest][1] - runs[longest][0]) longest = i;
     });
+    contact?.setLength(cur.L);
     // workshop sticker on the longest tube
     const [a, b] = runs[longest];
     const len = b - a;
@@ -1096,7 +1316,7 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
     lg.rotateZ(-Math.PI / 2);
     label.geometry = lg;
     label.position.x = a + len / 2;
-    label.visible = len > 0.18;
+    label.visible = len > 0.18 && !!M.label.map;
   }
 
   /* ---------- camera ---------- */
@@ -1242,6 +1462,15 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
     }
     if (controls.update(dt)) changed = true;
     if (changed || dirty) {
+      if (contact?.dirty) {
+        try {
+          contact.render();
+        } catch (e) {
+          console.error('3D stage: contact shadow disabled', e);
+          optional('contact shadow cleanup', () => contact?.dispose());
+          contact = null;
+        }
+      }
       renderer.render(scene, camera);
       placeHotspots();
       dirty = false;
@@ -1284,14 +1513,16 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
       cfg = n;
       applyFinish(M, n);
       if (labelPower !== n.powerHp) {
-        M.label.map?.dispose();
-        M.label.map = labelTexture(n.powerHp);
-        M.label.needsUpdate = true;
         labelPower = n.powerHp;
+        const tex = optional('sticker texture', () => labelTexture(n.powerHp));
+        M.label.map?.dispose();
+        M.label.map = tex;
+        M.label.needsUpdate = true;
+        label.visible = !!tex && label.visible;
       }
       rebuildParts(n);
       goal = computeLayout(n);
-      if (!cur || opts.reducedMotion) cur = { ...goal, splits: goal.splits.slice(), spans: goal.spans.slice(), joints: goal.joints.slice(), cR1: goal.cR1.slice(), cR2: goal.cR2.slice() };
+      if (!cur || opts.reducedMotion) cur = cloneLayout(goal);
       applyLayout();
       hotspotText(n);
       if (firstCfg) frame(true);
@@ -1341,11 +1572,27 @@ export async function createShaftScene(canvas: HTMLCanvasElement, opts: SceneOpt
       });
       for (const v of Object.values(M)) if (v && typeof (v as THREE.Material | THREE.Texture).dispose === 'function') (v as THREE.Material).dispose();
       reflector?.dispose();
-      envTex.dispose();
+      contact?.dispose();
+      if (import.meta.env?.DEV) delete (window as Window & { __cfgScene?: unknown }).__cfgScene;
+      envTex?.dispose();
       pmrem.dispose();
       renderer.dispose();
     },
   };
+  if (import.meta.env?.DEV) {
+    // QA hook for screenshots in dev: window.__cfgScene.view([x, y, z], [tx, ty, tz])
+    (window as Window & { __cfgScene?: unknown }).__cfgScene = {
+      view(pos: [number, number, number], tgt: [number, number, number] = [0, 0, 0]) {
+        userMoved = true;
+        camGoal = null;
+        camera.position.set(...pos);
+        controls.target.set(...tgt);
+        controls.update();
+        dirty = true;
+      },
+      layout: () => cur && cloneLayout(cur),
+    };
+  }
   start();
   return api;
 }

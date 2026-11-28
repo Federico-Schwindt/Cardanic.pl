@@ -211,39 +211,63 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
     await load(0);
     canvas.classList.remove('opacity-0');
     fit();
-    const rest = [...Array(set.count).keys()].slice(1);
-    const order = [...rest.filter((i) => i % 8 === 0), ...rest.filter((i) => i % 8 !== 0)];
-    let cursor = 0;
-    const worker = async () => {
-      while (cursor < order.length) await load(order[cursor++]!);
-    };
-    void Promise.all([worker(), worker(), worker(), worker()]).then(draw);
 
-    const { gsap } = await import('gsap');
-    const { ScrollTrigger } = await import('gsap/ScrollTrigger');
-    gsap.registerPlugin(ScrollTrigger);
-    ScrollTrigger.create({
-      trigger: root,
-      start: 'top top',
-      end: 'bottom bottom',
-      scrub: 0.4,
-      onUpdate: (st) => {
-        const p = st.progress;
-        prog = p;
-        root.style.setProperty('--p', p.toFixed(4));
-        wanted = Math.min(set.count - 1, Math.round(p * (set.count - 1)));
-        requestAnimationFrame(draw);
-        marks.forEach((m, i) => m.classList.toggle('!text-bone', p >= [0, 0.42, 0.8][i]!));
-        for (const el of steps) {
-          const a = Number(el.dataset.in);
-          const b = Number(el.dataset.out);
-          const o = a === 0 ? 1 - smooth(b - 0.08, b, p) : smooth(a, a + 0.06, p) * (1 - smooth(b - 0.06, b, p));
-          el.style.opacity = String(o);
-          el.style.transform = `translateY(${(1 - o) * 18}px)`;
-          el.style.pointerEvents = o > 0.5 ? '' : 'none';
-        }
+    // the other frames wait for intent (first scroll, touch, wheel or key), sparse frames first
+    let started = false;
+    const preload = () => {
+      if (started) return;
+      started = true;
+      const rest = [...Array(set.count).keys()].slice(1);
+      const order = [...rest.filter((i) => i % 6 === 0), ...rest.filter((i) => i % 6 !== 0)];
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < order.length) await load(order[cursor++]!);
+      };
+      void Promise.all([worker(), worker(), worker()]).then(draw);
+    };
+    // nothing beyond the first frame is fetched until the visitor shows intent to scroll
+    for (const ev of ['pointerdown', 'touchstart', 'keydown', 'wheel'] as const) addEventListener(ev, preload, { once: true, passive: true });
+
+    // scroll progress through the pinned section, eased toward the target on rAF (no animation library)
+    const apply = (p: number) => {
+      prog = p;
+      root.style.setProperty('--p', p.toFixed(4));
+      wanted = Math.min(set.count - 1, Math.round(p * (set.count - 1)));
+      draw();
+      marks.forEach((m, i) => m.classList.toggle('!text-bone', p >= [0, 0.42, 0.8][i]!));
+      for (const el of steps) {
+        const a = Number(el.dataset.in);
+        const b = Number(el.dataset.out);
+        const o = a === 0 ? 1 - smooth(b - 0.08, b, p) : smooth(a, a + 0.06, p) * (1 - smooth(b - 0.06, b, p));
+        el.style.opacity = String(o);
+        el.style.transform = `translateY(${(1 - o) * 18}px)`;
+        el.style.pointerEvents = o > 0.5 ? '' : 'none';
+      }
+    };
+    const progress = () => {
+      const total = root.offsetHeight - innerHeight;
+      return total > 0 ? Math.min(1, Math.max(0, -root.getBoundingClientRect().top / total)) : 0;
+    };
+    let target = progress();
+    let cur = target;
+    let raf = 0;
+    const tick = () => {
+      cur += (target - cur) * 0.2;
+      if (Math.abs(target - cur) < 0.0004) cur = target;
+      if (target > 0) preload();
+    apply(cur);
+      raf = cur === target ? 0 : requestAnimationFrame(tick);
+    };
+    addEventListener(
+      'scroll',
+      () => {
+        target = progress();
+        if (target > 0) preload();
+        if (!raf) raf = requestAnimationFrame(tick);
       },
-    });
+      { passive: true },
+    );
+    apply(cur);
     new ResizeObserver(fit).observe(canvas);
   }
 
