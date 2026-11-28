@@ -50,6 +50,8 @@ type Draft = { c: string; u?: string; step: number; visited: number[]; ret?: boo
 const confirmFor = (c: ShaftConfig, len = c.lengthMm): Confirmed => ({ len, pos: c.position ?? 'rear', car: `${c.vehicle ?? ''}|${c.oe ?? ''}` });
 const sameConfirm = (a: Confirmed | null, b: Confirmed) => Boolean(a && a.len === b.len && a.pos === b.pos && a.car === b.car);
 const HW_FIELDS = ['tube', 'joints', 'support', 'slip', 'finish', 'extras'];
+/** Hardware sections shown open: every choice (tube, joints, support, slip, finish, extras, targets) is in plain sight. */
+const HW_OPEN: HardwareSection[] = ['tube', 'joints', 'support', 'slip', 'finish', 'extras', 'specs'];
 type FocusTarget = false | 'heading' | 'measure' | 'quote' | `sec:${HardwareSection}`;
 
 type Contact = { whatsapp: string; phone: string; email: string };
@@ -128,7 +130,7 @@ export default function Configurator({ pricing, base, preset, vehicles = [], pro
   const [car, setCar] = useState<CarState>(null);
   const [carFocus, setCarFocus] = useState(0);
   const [savedCar, setSavedCar] = useState<VehicleOpt>();
-  const [open, setOpen] = useState<Set<HardwareSection>>(() => new Set());
+  const [open, setOpen] = useState<Set<HardwareSection>>(() => new Set(HW_OPEN));
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [added, setAdded] = useState(false);
@@ -479,7 +481,7 @@ export default function Configurator({ pricing, base, preset, vehicles = [], pro
     setCar(null);
     setConfirmed(null);
     setVisited(new Set([0]));
-    setOpen(new Set());
+    setOpen(new Set(HW_OPEN));
     setHelpOpen(false);
     setRet(false);
     try {
@@ -526,13 +528,15 @@ export default function Configurator({ pricing, base, preset, vehicles = [], pro
           : { label: added ? 'Added' : 'Add to cart', onClick: add, icon: added ? 'check' : 'bag' }
       : step === 1
         ? {
-            label: ret || hwClear ? `Confirm ${cfg.lengthMm} mm and review` : `Confirm ${cfg.lengthMm} mm`,
+            // the hardware step always comes before the review: joints, tube, support and finish are never skipped.
+            // Only a visit that started from the review (to fix the length) goes straight back to it.
+            label: ret ? `Confirm ${cfg.lengthMm} mm and review` : `Confirm ${cfg.lengthMm} mm`,
             short: 'Confirm',
-            sub: ret || hwClear ? `${cfg.lengthMm} mm, review` : `${cfg.lengthMm} mm`,
+            sub: ret ? `${cfg.lengthMm} mm, review` : `${cfg.lengthMm} mm, hardware`,
             onClick: () => {
               if (firstDraft(drafts)) return firstDraft(drafts)!.focus();
               confirmLength();
-              goTo(ret || hwClear ? REVIEW : 2);
+              goTo(ret ? REVIEW : 2);
             },
             icon: 'arrow-right',
           }
@@ -662,7 +666,7 @@ export default function Configurator({ pricing, base, preset, vehicles = [], pro
                   driveAsk={driveAsk}
                 />
               )}
-              {step === 1 && <MeasureStep {...stepProps} hwClear={hwClear && !ret} onHardware={() => goTo(2)} />}
+              {step === 1 && <MeasureStep {...stepProps} hwClear={hwClear && !ret} />}
               {step === 2 && (
                 <HardwareStep
                   {...stepProps}

@@ -369,7 +369,7 @@ function SectionBar({ sections, total }: { sections: number[]; total: number }) 
   );
 }
 
-export function MeasureStep({ cfg, n, set, setQuiet, delta, issues, fix, hwClear, onHardware }: StepProps & { hwClear: boolean; onHardware: () => void }) {
+export function MeasureStep({ cfg, n, set, setQuiet, delta, issues, fix, hwClear }: StepProps & { hwClear: boolean }) {
   const front = n.position === 'front';
   const three = cfg.construction === 'three_piece';
   const multi = cfg.construction !== 'one_piece';
@@ -496,8 +496,7 @@ export function MeasureStep({ cfg, n, set, setQuiet, delta, issues, fix, hwClear
           <span class="text-ok">
             <Icon name="check" size={16} />
           </span>
-          The hardware already passes our checks, so Confirm takes you straight to Review.
-          <LinkButton onClick={onHardware}>Check the hardware first</LinkButton>
+          The hardware already passes our checks. Next you choose the tube, joints, support and finish.
         </p>
       )}
     </div>
