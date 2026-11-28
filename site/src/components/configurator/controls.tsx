@@ -186,15 +186,15 @@ export function OptionCard({
       } ${selected ? 'border-signal bg-signal/[0.07]' : 'border-line-strong bg-ink-2 hover:border-bone/50 hover:bg-ink-3'}`}
     >
       <input type={role} class="sr-only" name={role === 'radio' ? name || undefined : undefined} checked={selected} disabled={Boolean(disabled)} onChange={onClick} />
+      {media && <span class={`block w-full transition-colors ${selected ? 'text-bone' : 'text-mute group-hover:text-bone'}`}>{media}</span>}
       <span class="flex items-start justify-between gap-2">
-        {media && <span class={`shrink-0 transition-colors ${selected ? 'text-bone' : 'text-mute group-hover:text-bone'}`}>{media}</span>}
-        <span class="ml-auto pr-2">
+        <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold leading-snug text-bone">
+          {title}
+          {badge}
+        </span>
+        <span class="shrink-0 pr-1.5">
           <Delta eur={delta} />
         </span>
-      </span>
-      <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold leading-snug text-bone">
-        {title}
-        {badge}
       </span>
       {typeof disabled === 'string' ? <span class="text-[0.76rem] leading-snug text-warn">{disabled}</span> : sub && <span class="text-[0.78rem] leading-snug text-mute">{sub}</span>}
       <span aria-hidden="true" class={`cfg-tick absolute right-0 top-0 h-0 w-0 border-l-[14px] border-t-[14px] border-l-transparent ${selected ? 'border-t-signal' : 'border-t-transparent'}`} />

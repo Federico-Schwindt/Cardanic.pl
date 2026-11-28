@@ -6,26 +6,27 @@ import { Boot, CentreLine, CenterSupportSide, CvJoint, Dim, FlexDisc, GridBg, Pl
 
 const ACC = '#ff5b14';
 /** Option-card drawing tile, 112 x 56, same print language as the measuring sheet. */
-const TW = 112;
-const TH = 56;
+const TW = 128;
+const TH = 72;
 const HID_ICON = '3 2';
 const svg = (children: ComponentChildren, label?: string) => (
-  <svg viewBox={`0 0 ${TW} ${TH}`} width={TW} height={TH} class="block rounded-[2px] bg-[#0d0e10]" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden={label ? undefined : 'true'} role={label ? 'img' : undefined} aria-label={label}>
+  <svg viewBox={`0 0 ${TW} ${TH}`} class="block h-auto w-full rounded-[2px] bg-[#0d0e10]" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden={label ? undefined : 'true'} role={label ? 'img' : undefined} aria-label={label}>
     <g opacity={0.06} stroke-width={1}>
-      {[14, 28, 42, 56, 70, 84, 98].map((x) => (
+      {[16, 32, 48, 64, 80, 96, 112].map((x) => (
         <path d={`M${x} 0 V${TH}`} />
       ))}
-      {[14, 28, 42].map((y) => (
+      {[18, 36, 54].map((y) => (
         <path d={`M0 ${y} H${TW}`} />
       ))}
     </g>
     <g transform={`translate(0 ${TH / 2})`}>
       <path d={`M2 0 H${TW - 2}`} stroke-width={0.6} stroke-dasharray="7 2 1.5 2" opacity={0.45} />
-      {children}
+      {/* drawings are authored on a 112 x 56 grid and scaled to the tile */}
+      <g transform={`scale(${TW / 112})`}>{children}</g>
     </g>
   </svg>
 );
-const ICON_INK: Ink = { w: 1, thin: 0.7 };
+const ICON_INK: Ink = { w: 1.25, thin: 0.8 };
 
 export function ConstructionIcon({ c }: { c: Construction }) {
   const n = c === 'three_piece' ? 3 : c === 'two_piece' ? 2 : 1;
@@ -58,11 +59,11 @@ export function ConstructionIcon({ c }: { c: Construction }) {
   );
 }
 
-const SERIES_U: Partial<Record<JointType, number>> = { ujoint_1310: 5.5, ujoint_1330: 5.9, ujoint_1350: 6.2, ujoint_1410: 6.9, ujoint_1480: 7.4 };
+const SERIES_U: Partial<Record<JointType, number>> = { ujoint_1310: 6.0, ujoint_1330: 6.4, ujoint_1350: 6.7, ujoint_1410: 7.3, ujoint_1480: 7.9 };
 
 export function JointIcon({ j }: { j: JointType }) {
   if (j === 'cv') {
-    const u = 4.7;
+    const u = 5.1;
     return svg(
       <>
         <rect x={14} y={-15} width={6} height={30} rx={1} stroke-width={0.7} stroke-dasharray={HID_ICON} />
@@ -74,7 +75,7 @@ export function JointIcon({ j }: { j: JointType }) {
     );
   }
   if (j === 'flex_disc') {
-    const u = 4.5;
+    const u = 5.0;
     return svg(
       <>
         <rect x={10} y={-12} width={6} height={24} rx={1} stroke-width={0.7} stroke-dasharray={HID_ICON} />
@@ -86,7 +87,7 @@ export function JointIcon({ j }: { j: JointType }) {
     );
   }
   if (j === 'double_cardan') {
-    const u = 4.1;
+    const u = 4.5;
     const c1 = 36;
     const c2 = c1 + 5.4 * u;
     return svg(
@@ -106,11 +107,11 @@ export function JointIcon({ j }: { j: JointType }) {
       </>,
     );
   }
-  const u = SERIES_U[j] ?? 6.2;
+  const u = SERIES_U[j] ?? 6.7;
   const cx = 54;
   return svg(
     <>
-      <Tube x0={-4} x1={cx - 4.4 * u} r={10.5} wall={2.4} ink={ICON_INK} weight={false} />
+      <Tube x0={-4} x1={cx - 3.35 * u} r={10.5} wall={2.4} ink={ICON_INK} weight={false} />
       <Tube x0={cx + 2.9 * u} x1={TW + 4} r={10.5} wall={2.4} ink={ICON_INK} weight={false} />
       <Place x={cx} y={0}>
         <UJoint u={u} rNeck={10.5} outer="tube" ink={ICON_INK} />
@@ -156,7 +157,7 @@ export function FlangeIcon({ f }: { f: FlangeType }) {
 
 export function EndIcon({ e }: { e: EndType }) {
   if (e === 'cv_flange') {
-    const u = 4.7;
+    const u = 5.1;
     return svg(
       <>
         <Place x={24} y={0}>
@@ -168,15 +169,15 @@ export function EndIcon({ e }: { e: EndType }) {
     );
   }
   const outer: OuterYoke = e === 'slip_yoke' ? 'slip' : e === 'weld_yoke' ? 'open' : 'flange';
-  const u = 5.3;
-  const cx = outer === 'slip' ? 64 : 42;
+  const u = 5.9;
+  const cx = outer === 'slip' ? 60 : 40;
   return svg(
     <>
       <Tube x0={cx + 2.9 * u} x1={TW + 4} r={12} wall={2.4} ink={ICON_INK} weight={false} />
       <Place x={cx} y={0}>
         <UJoint u={u} rNeck={12} outer={outer} ink={ICON_INK} />
       </Place>
-      {outer === 'flange' && <path d={`M${cx - 3.85 * u} -23 V23`} stroke={ACC} stroke-width={1.4} />}
+      {outer === 'flange' && <path d={`M${cx - 4.1 * u} -26 V26`} stroke={ACC} stroke-width={1.4} />}
       {outer === 'slip' && <path d={`M${cx - 6.6 * u} ${-1.5 * u} H${cx - 2.8 * u} M${cx - 6.6 * u} ${1.5 * u} H${cx - 2.8 * u}`} stroke={ACC} stroke-width={1.2} />}
     </>,
   );
@@ -361,7 +362,7 @@ export function MeasureDiagram({ n }: { n: NormalizedShaft; position?: Position 
   const front = endDraw(n.frontJoint, n.frontEnd, n.frontFitting?.flange);
   const rear = endDraw(n.rearJoint, n.rearEnd, n.rearFitting?.flange);
   // how far each end reaches outward past its reference point, in u, so nothing runs off the sheet
-  const outward = (e: EndDraw) => (e.kind === 'cv' ? 0.2 : e.kind === 'flex' ? 0.8 : e.outer === 'slip' ? 7.1 * e.f : e.outer === 'open' ? 2.8 * e.f : 0.3 * e.f);
+  const outward = (e: EndDraw) => (e.kind === 'cv' ? 0.2 : e.kind === 'flex' ? 0.8 : e.outer === 'slip' ? 7.15 * e.f : e.outer === 'open' ? 2.7 * e.f : 0.3 * e.f);
   let u = 10;
   let X0 = 60;
   let X1 = W - 60;

@@ -21,99 +21,100 @@ export type OuterYoke = 'flange' | 'flange6' | 'slip' | 'stub' | 'open' | 'tube'
 export type Ink = { w: number; thin: number };
 export const inkFor = (u: number): Ink => ({ w: Math.max(0.9, Math.min(1.5, u * 0.11)), thin: Math.max(0.6, Math.min(1, u * 0.075)) });
 
-/** Bearing cup seen end-on: cup, needle race, grease bore and the split snap ring. */
-function CupEnd({ u, ink }: { u: number; ink: Ink }) {
-  const r = u * 1.14;
-  const a0 = (25 * Math.PI) / 180;
-  const a1 = (335 * Math.PI) / 180;
-  return (
-    <g>
-      <circle r={u} fill={SOLID} stroke-width={ink.w} />
-      <circle r={u * 0.72} stroke-width={ink.thin} />
-      <circle r={u * 0.28} stroke-width={ink.thin} />
-      <path d={`M${(r * Math.cos(a0)).toFixed(2)} ${(r * Math.sin(a0)).toFixed(2)} A${r} ${r} 0 1 1 ${(r * Math.cos(a1)).toFixed(2)} ${(r * Math.sin(a1)).toFixed(2)}`} stroke-width={ink.thin} />
-    </g>
-  );
-}
-
-/** The perpendicular cups (cross trunnions seen from the side), held in the outer yoke's ears. */
-function SideCaps({ u, ink, hidden }: { u: number; ink: Ink; hidden?: boolean }) {
-  return (
-    <g>
-      {[-1, 1].map((s) => (
-        <g>
-          <rect x={-u} y={s < 0 ? -3.12 * u : 2.0 * u} width={2 * u} height={1.12 * u} fill={hidden ? 'none' : SOLID} stroke-width={hidden ? ink.thin : ink.w} stroke-dasharray={hidden ? HID : undefined} />
-          {!hidden && <path d={`M${-u} ${s * 2.92 * u} H${u}`} stroke-width={ink.thin} />}
-          {/* trunnion neck between the cross body and the cup */}
-          <path d={`M${-0.42 * u} ${s * 1.6 * u} V${s * 2.0 * u} M${0.42 * u} ${s * 1.6 * u} V${s * 2.0 * u}`} stroke-width={ink.thin} />
-        </g>
-      ))}
-    </g>
-  );
-}
-
-/** U-shaped outer yoke body seen edge-on (ears around the side cups), opening toward +x. */
-const YOKE_B: Pt[] = [
-  [1.25, -1.9], [1.25, -3.42], [-1.0, -3.42], [-1.55, -3.4], [-2.25, -3.05], [-2.62, -2.35], [-2.7, -1.6], [-2.7, 1.6], [-2.62, 2.35], [-2.25, 3.05], [-1.55, 3.4], [-1.0, 3.42], [1.25, 3.42], [1.25, 1.9],
-  [-0.35, 1.9], [-1.25, 1.75], [-1.75, 1.15], [-1.88, 0.4], [-1.88, -0.4], [-1.75, -1.15], [-1.25, -1.75], [-0.35, -1.9],
-];
-
 /**
- * A complete U-joint end in the local frame. Returns geometry for layout: `face` is the reference x used for the
- * overall length (flange face, or the cross centre for slip and open yokes), `tube` the x where the tube starts.
+ * A complete U-joint end in the local frame, drawn the workshop-print way: the tube yoke seen edge-on as a bold U
+ * that wraps the joint (its ears hold the side cups at the top and bottom), the outer yoke seen face-on (bearing cup
+ * and eye boss at the centre) with its neck running outward into whatever it carries: flange, slip barrel, stub.
+ * `face` is the reference x for the overall length (flange face, or the cross centre for slip and open yokes),
+ * `tube` the x where the tube starts.
  */
 export function ujointGeometry(outer: OuterYoke, u: number) {
-  const face = outer === 'flange' || outer === 'flange6' ? -3.85 * u : 0;
-  const extent = outer === 'flange' || outer === 'flange6' ? 3.95 * u : outer === 'slip' ? 3.45 * u : 3.45 * u;
-  return { face, tube: 2.9 * u, extent };
+  const face = outer === 'flange' || outer === 'flange6' ? -4.1 * u : 0;
+  const extent = outer === 'flange' || outer === 'flange6' ? 4.0 * u : 3.75 * u;
+  return { face, tube: 3.15 * u, extent };
+}
+
+/** Tube yoke seen edge-on: neck from the tube, two ears wrapping the joint, opening toward -x. */
+function tubeYokePath(u: number, rn: number) {
+  const k = (x: number) => (x * u).toFixed(2);
+  const top = [
+    `M${k(3.15)} ${(-rn).toFixed(2)}`,
+    `C${k(2.55)} ${(-rn).toFixed(2)} ${k(2.35)} ${k(-1.9)} ${k(2.05)} ${k(-2.35)}`,
+    `C${k(1.75)} ${k(-2.95)} ${k(1.25)} ${k(-3.55)} ${k(0.45)} ${k(-3.62)}`,
+    `L${k(-1.05)} ${k(-3.62)}`,
+    `Q${k(-1.42)} ${k(-3.62)} ${k(-1.42)} ${k(-3.25)}`,
+    `L${k(-1.42)} ${k(-2.55)}`,
+    `Q${k(-1.42)} ${k(-2.18)} ${k(-1.05)} ${k(-2.18)}`,
+    `L${k(0.1)} ${k(-2.18)}`,
+    `C${k(1.25)} ${k(-2.18)} ${k(1.95)} ${k(-1.25)} ${k(1.95)} 0`,
+  ];
+  const bottom = [
+    `C${k(1.95)} ${k(1.25)} ${k(1.25)} ${k(2.18)} ${k(0.1)} ${k(2.18)}`,
+    `L${k(-1.05)} ${k(2.18)}`,
+    `Q${k(-1.42)} ${k(2.18)} ${k(-1.42)} ${k(2.55)}`,
+    `L${k(-1.42)} ${k(3.25)}`,
+    `Q${k(-1.42)} ${k(3.62)} ${k(-1.05)} ${k(3.62)}`,
+    `L${k(0.45)} ${k(3.62)}`,
+    `C${k(1.25)} ${k(3.55)} ${k(1.75)} ${k(2.95)} ${k(2.05)} ${k(2.35)}`,
+    `C${k(2.35)} ${k(1.9)} ${k(2.55)} ${rn.toFixed(2)} ${k(3.15)} ${rn.toFixed(2)}`,
+    'Z',
+  ];
+  return top.join(' ') + ' ' + bottom.join(' ');
 }
 
 export function UJoint({ u, rNeck, outer, ink }: { u: number; rNeck: number; outer: OuterYoke; ink: Ink }) {
-  const R = 1.62 * u;
-  const rn = Math.max(rNeck, R * 1.02);
-  const yokeA = `M${2.9 * u} ${-rn} C${1.95 * u} ${-rn} ${1.05 * u} ${-R} 0 ${-R} A${R} ${R} 0 0 0 0 ${R} C${1.05 * u} ${R} ${1.95 * u} ${rn} ${2.9 * u} ${rn} Z`;
+  const rn = Math.max(rNeck, 1.55 * u);
+  const eye = 1.5 * u;
+  // the outer yoke's neck, from the eye boss outward, and what it carries
+  const neck = (x1: number, r1: number) => `M${-0.6 * u} ${-1.0 * u} C${-1.3 * u} ${-1.05 * u} ${-1.6 * u} ${-r1} ${x1} ${-r1} V${r1} C${-1.6 * u} ${r1} ${-1.3 * u} ${1.05 * u} ${-0.6 * u} ${1.0 * u} Z`;
   return (
     <g>
-      {/* outer yoke and what it carries */}
-      {outer === 'open' ? (
-        <path d={P(YOKE_B, u) + ' Z'} stroke-width={ink.thin} stroke-dasharray={HID} />
-      ) : outer === 'none' ? null : (
+      {outer === 'flange' || outer === 'flange6' ? (
         <g>
-          {outer === 'flange' || outer === 'flange6' ? (
-            <g>
-              <rect x={-3.35 * u} y={-1.45 * u} width={0.7 * u} height={2.9 * u} fill={SOLID} stroke-width={ink.w} />
-              <rect x={-3.85 * u} y={-3.95 * u} width={0.52 * u} height={7.9 * u} rx={0.12 * u} fill={SOLID} stroke-width={ink.w} />
-              <rect x={-4.05 * u} y={-1.05 * u} width={0.2 * u} height={2.1 * u} fill={SOLID} stroke-width={ink.thin} />
-              {(outer === 'flange6' ? [-3.05, -1.55, 1.55, 3.05] : [-3.05, 3.05]).map((y) => (
-                <rect x={-3.85 * u} y={(y - 0.24) * u} width={0.52 * u} height={0.48 * u} stroke-width={ink.thin} stroke-dasharray={HID} />
-              ))}
-            </g>
-          ) : outer === 'slip' ? (
-            <g>
-              <path d={P([[-2.6, -1.5], [-6.7, -1.5], [-7.0, -1.25], [-7.0, 1.25], [-6.7, 1.5], [-2.6, 1.5]], u) + ' Z'} fill={SOLID} stroke-width={ink.w} />
-              <path d={`M${-6.45 * u} ${-1.5 * u} V${1.5 * u} M${-6.2 * u} ${-1.5 * u} V${1.5 * u}`} stroke-width={ink.thin} />
-              <path d={`M${-2.9 * u} ${-0.95 * u} H${-6.9 * u} M${-2.9 * u} ${0.95 * u} H${-6.9 * u} M${-3.1 * u} ${-0.62 * u} H${-6.9 * u} M${-3.1 * u} ${0.62 * u} H${-6.9 * u}`} stroke-width={ink.thin} stroke-dasharray={HID} />
-            </g>
-          ) : outer === 'stub' ? (
-            <g>
-              <rect x={-4.6 * u} y={-1.1 * u} width={2.0 * u} height={2.2 * u} fill={SOLID} stroke-width={ink.w} />
-              <path d={`M${-4.6 * u} ${-0.7 * u} H${-2.8 * u} M${-4.6 * u} ${0.7 * u} H${-2.8 * u}`} stroke-width={ink.thin} stroke-dasharray={HID} />
-            </g>
-          ) : outer === 'tube' ? (
-            <path d={`M${-2.65 * u} ${-1.75 * u} C${-3.4 * u} ${-1.75 * u} ${-3.6 * u} ${-rn} ${-4.4 * u} ${-rn} L${-4.4 * u} ${rn} C${-3.6 * u} ${rn} ${-3.4 * u} ${1.75 * u} ${-2.65 * u} ${1.75 * u} Z`} fill={SOLID} stroke-width={ink.w} />
-          ) : null}
-          <path d={P(YOKE_B, u) + ' Z'} fill={SOLID} stroke-width={ink.w} />
-          {/* cup ends protruding from the ears, with snap ring */}
-          {[-1, 1].map((s) => (
-            <path d={`M${-0.82 * u} ${s * 3.42 * u} V${s * 3.6 * u} H${0.82 * u} V${s * 3.42 * u}`} fill={SOLID} stroke-width={ink.thin} />
+          <path d={neck(-2.7 * u, 1.3 * u)} fill={SOLID} stroke-width={ink.w} />
+          <rect x={-3.55 * u} y={-1.55 * u} width={0.85 * u} height={3.1 * u} fill={SOLID} stroke-width={ink.w} />
+          <rect x={-4.1 * u} y={-4.0 * u} width={0.55 * u} height={8.0 * u} rx={0.12 * u} fill={SOLID} stroke-width={ink.w} />
+          <rect x={-4.3 * u} y={-1.05 * u} width={0.2 * u} height={2.1 * u} fill={SOLID} stroke-width={ink.thin} />
+          {(outer === 'flange6' ? [-3.1, -1.6, 1.6, 3.1] : [-3.1, 3.1]).map((y) => (
+            <rect x={-4.1 * u} y={(y - 0.24) * u} width={0.55 * u} height={0.48 * u} stroke-width={ink.thin} stroke-dasharray={HID} />
           ))}
         </g>
-      )}
-      <SideCaps u={u} ink={ink} hidden={outer !== 'none' && outer !== 'open'} />
-      {/* tube-side yoke, ears facing the viewer, with the weld at its neck */}
-      <path d={yokeA} fill={SOLID} stroke-width={ink.w} />
-      <path d={`M${2.75 * u} ${-rn} V${rn}`} stroke-width={ink.thin} />
-      <CupEnd u={u} ink={ink} />
+      ) : outer === 'slip' ? (
+        <g>
+          <path d={neck(-2.25 * u, 1.25 * u)} fill={SOLID} stroke-width={ink.w} />
+          <rect x={-2.75 * u} y={-1.7 * u} width={0.5 * u} height={3.4 * u} rx={0.1 * u} fill={SOLID} stroke-width={ink.w} />
+          <path d={P([[-2.75, -1.45], [-6.85, -1.45], [-7.05, -1.25], [-7.05, 1.25], [-6.85, 1.45], [-2.75, 1.45]], u) + ' Z'} fill={SOLID} stroke-width={ink.w} />
+          <path d={`M${-3.1 * u} ${-0.95 * u} H${-6.95 * u} M${-3.1 * u} ${0.95 * u} H${-6.95 * u}`} stroke-width={ink.thin} stroke-dasharray={HID} />
+        </g>
+      ) : outer === 'stub' ? (
+        <g>
+          <path d={neck(-2.3 * u, 1.1 * u)} fill={SOLID} stroke-width={ink.w} />
+          <rect x={-4.6 * u} y={-1.1 * u} width={2.35 * u} height={2.2 * u} fill={SOLID} stroke-width={ink.w} />
+          <path d={`M${-4.6 * u} ${-0.7 * u} H${-2.5 * u} M${-4.6 * u} ${0.7 * u} H${-2.5 * u}`} stroke-width={ink.thin} stroke-dasharray={HID} />
+        </g>
+      ) : outer === 'tube' ? (
+        <path d={`M${-0.6 * u} ${-1.0 * u} C${-1.6 * u} ${-1.05 * u} ${-2.2 * u} ${-rn} ${-3.4 * u} ${-rn} V${rn} C${-2.2 * u} ${rn} ${-1.6 * u} ${1.05 * u} ${-0.6 * u} ${1.0 * u} Z`} fill={SOLID} stroke-width={ink.w} />
+      ) : outer === 'open' ? (
+        <path d={neck(-2.6 * u, 1.3 * u)} stroke-width={ink.thin} stroke-dasharray={HID} />
+      ) : null}
+      {/* tube yoke, edge-on, and its weld */}
+      <path d={tubeYokePath(u, rn)} fill={SOLID} stroke-width={ink.w * 1.15} />
+      <path d={`M${3.0 * u} ${-rn} V${rn}`} stroke-width={ink.thin} />
+      {/* side cups inside the ear tips (hidden), with the protruding cup end and snap ring */}
+      {[-1, 1].map((sg) => (
+        <g>
+          <rect x={-0.9 * u} y={sg < 0 ? -3.45 * u : 2.3 * u} width={1.8 * u} height={1.15 * u} stroke-width={ink.thin} stroke-dasharray={HID} />
+          <path d={`M${-0.78 * u} ${sg * 3.62 * u} V${sg * 3.8 * u} H${0.78 * u} V${sg * 3.62 * u}`} fill={SOLID} stroke-width={ink.thin} />
+          <path d={`M${-0.9 * u} ${sg * 3.2 * u} H${0.9 * u}`} stroke-width={ink.thin} stroke-dasharray="2 1.6" />
+        </g>
+      ))}
+      {/* vertical centre line through the cross */}
+      <path d={`M0 ${-4.1 * u} V${4.1 * u}`} stroke-width={ink.thin} stroke-dasharray={CL} opacity={0.5} />
+      {/* outer yoke eye and bearing cup, face-on */}
+      {outer !== 'open' && <circle r={eye} fill={SOLID} stroke-width={ink.w} />}
+      <circle r={u} fill={SOLID} stroke-width={ink.w} />
+      <circle r={u * 0.72} stroke-width={ink.thin} />
+      <circle r={u * 0.3} stroke-width={ink.thin} />
     </g>
   );
 }
@@ -131,7 +132,7 @@ export function Boot({ x0, x1, r0, r1, folds, ink }: { x0: number; x1: number; r
     top.push(`${x.toFixed(2)} ${(-r).toFixed(2)}`);
     bot.push(`${x.toFixed(2)} ${r.toFixed(2)}`);
   }
-  return <path d={`M${top.join(' L')} L${bot.reverse().join(' L')} Z`} fill={SOLID} stroke-width={ink.w} stroke-linejoin="round" />;
+  return <path d={`M${top.join(' L')} L${bot.reverse().join(' L')} Z`} fill="#2a2c31" stroke-width={ink.w} stroke-linejoin="round" />;
 }
 
 /** CV joint end: mating face at x = 0, housing with bolt bores, boot, stub into the swaged tube end. */
