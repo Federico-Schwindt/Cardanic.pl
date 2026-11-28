@@ -26,8 +26,11 @@ Blender. They replaced the SDF/voxel meshes of `export_config_parts.py` (kept fo
   yoke (round 4 bolt, 6 bolt DIN style, lobed 4 arm), slip yoke with expansion plug, end yoke, double cardan H-yoke.
 - `flex.py`, `cv.py`, `carriers.py` (written by Codex) - BMW-style guibo end with alternating M10 hardware, CV tube
   adapter and boot, OEM pressed-steel centre bearing hanger (`carrier_oem`, loaded by the viewer for the OEM option).
-- `center.py` - centre bearing section: swaged stub, ribbed boot with clamps, sealed bearing, slingers, nut, end yoke,
-  U-joint, next tube yoke.
+- `center.py` - centre bearing sections, one per centre joint. All start with the same stub section (swaged stub,
+  ribbed boot with clamps, sealed bearing, slingers, nut); then `center_bearing` has the end yoke, U-joint and next
+  tube yoke, `center_bearing_cv` a companion flange on the stub with the bolt-on CV (boot, shaft and weld adapter from
+  `cv.py`), `center_bearing_flex` a three-arm companion flange with the disc and its weld flange (`flex.py`), and
+  `center_bearing_dc` the end yoke, two joints on the centring H-yoke and the next tube yoke.
 - `build_parts.py` (CAD venv) -> `out/mesh/*.npz`; `blender_stage.py` (Blender) -> named materials, the CAD normals as
   custom split normals, cup UVs for the stamp, root extras, GLB + Cycles previews; `make_parts.py` runs it all and packs.
 
@@ -42,7 +45,8 @@ Budgets after `gltfpack -cc -kn -km -ke -kv -vtf -vn 10` (meshopt): desktop part
 
 Parts: `flex_end`, `ujoint_end_flange` (round 4 bolt), `ujoint_end_flange6`, `ujoint_end_flange_lobed`, `ujoint_end_slip`,
 `ujoint_end_weld` (loose outboard caps), `double_cardan` (CV head, round 4 bolt flange), `double_cardan_flange6`,
-`double_cardan_lobed`, `double_cardan_slip`, `double_cardan_weld`, `cv_end`, `center_bearing`, `carrier_oem`.
+`double_cardan_lobed`, `double_cardan_slip`, `double_cardan_weld`, `cv_end`, `center_bearing`, `center_bearing_cv`,
+`center_bearing_flex`, `center_bearing_dc`, `carrier_oem`.
 Contract (see the header of `site/src/components/configurator/scene.ts`): metres, axis +X, origin at the tube weld, end
 parts run toward -X, the centre bearing runs +X over `length_mm`; joints are authored as a Spicer 1350 and the viewer
 scales them per series. The root node carries `weld_r_mm` (tube radius at the weld). Every part also exists as
@@ -52,7 +56,8 @@ Hardware that follows the configurator options is not in the GLBs; the viewer bu
 it goes (root extras, mm from the weld): slip parts carry `barrel_at_mm` / `barrel_r_mm` (barrel and internal splines
 from the spline count and diameter), `cv_end` carries `cv_tip_mm`, `can_at_mm`, `boot_r_mm`, `shaft_r_mm`,
 `clamp_at_mm` (outer race with the selected bolt count and pitch circle, can, clamps, bolts with the hardware kit),
-`center_bearing` carries `bearing_at_mm`, `bearing_r_mm`, `stub_r_mm`, `joint_at_mm` (the OEM / Cardanic PU / JXB
-carrier is built at its real size, independent of the joint series; the OEM one comes from `carrier_oem.glb`,
-modelled round a 34 mm bearing seat with the bearing centre at the origin, scaled to the bearing). The in-tube slip
-is fully procedural.
+every `center_bearing*` part carries `bearing_at_mm`, `bearing_r_mm`, `stub_r_mm`, `joint_at_mm` (the OEM / Cardanic PU
+/ JXB carrier is built at its real size, independent of the joint series; the OEM one comes from `carrier_oem.glb`,
+modelled round a 34 mm bearing seat with the bearing centre at the origin, scaled to the bearing).
+`center_bearing_cv` also carries the CV stations of `cv_end`, measured back from its second weld: the viewer bolts
+the default 6 x 100 mm race to the companion flange. The in-tube slip is fully procedural.

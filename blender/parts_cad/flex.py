@@ -80,6 +80,24 @@ def _flange():
     return flange.cut(*(cutter.translate((0, *_rotate(BOLT_CIRCLE, 0, a))) for a in ANGLES[1::2]))
 
 
+COMPANION_BACK = FRONT + BACK + 22.0     # -73: back face of the companion flange (the weld flange back face, mirrored)
+
+
+def _companion(hub_r, hub_len):
+    """The flange on the other side of the disc (a stub or an output shaft instead of a tube): the three-arm blank
+    with its counterbores, mirrored through the mid plane of the disc and turned onto the other three bushes, on a
+    turned hub of radius hub_r that starts hub_len behind the flange."""
+    cutter = revolve_x([(-36, 0), (-36, 14.6), (-34, 14.2), (-32.3, 12.0), (-32.3, 8.45),
+                        (SLEEVE_BACK, 8.45), (SLEEVE_BACK, 5.8), (SLEEVE_BACK + 0.55, 5.25),
+                        (-22.6, 5.25), (-21, 6.85), (-21, 0)])
+    arms = _flange_blank().cut(*(cutter.translate((0, *_rotate(BOLT_CIRCLE, 0, a))) for a in ANGLES[1::2]))
+    arms = arms.mirror(Plane.YZ.offset((FRONT + BACK) / 2)).rotate(Axis.X, 60)
+    x0 = COMPANION_BACK - hub_len
+    hub = revolve_x([(x0, 0), (x0, hub_r - 1.2), (x0 + 1.2, hub_r), (COMPANION_BACK - 9, hub_r), (COMPANION_BACK, 29.5),
+                     (COMPANION_BACK + 3, 29.5), (COMPANION_BACK + 3, 0)], [0, 0, 0.3, 7, 2.5, 0, 0])
+    return arms + hub
+
+
 def _disc_outline(x0, x1, offset, roll):
     # Parallel offsets keep the groove concentric with every eye and waist.
     eye, waist = 16.3, 50.4
@@ -174,7 +192,8 @@ def _bolt_shank(length):
                       (end + 2.44, 4.95), (end + 2.7, 4.95), (end + 3.25, 4.4), (end + 3.25, 0)])
 
 
-def flex_end():
+def flex_end(companion=None):
+    """companion: (hub radius, hub length) adds the flange on the far side of the disc (centre bearing sections)."""
     pilot = revolve_x([(-34, 0), (-34, 10), (-57.1, 10), (-58, 9.1), (-58, 3.4),
                        (-56.9, 2.3), (-55.6, 2.3), (-54.25, 0)])
     bush = revolve_x([(-34, 10), (-34, 14.5), (-35, 15.2), (-37.5, 15.2), (-38.2, 14.3),
@@ -185,6 +204,10 @@ def flex_end():
            Piece(pilot, 'steel_machined', name='pilot', **SMALL),
            Piece(bush, 'rubber_seal', name='centring_bush', **SMALL),
            Piece(_disc(), 'rubber_disc', name='flex_disc', **RUBBER)]
+    if companion:
+        out.append(Piece(_companion(*companion), PAINT, lin=0.08, ang=0.30, lite_scale=LITE_SCALE, name='companion_flange'))
+    # bolts of the bushes the weld flange does not hold: on the back face of the companion, or loose on the sleeve ends
+    far = COMPANION_BACK if companion else SLEEVE_FRONT
     sleeve = revolve_x([(SLEEVE_FRONT, 5.9), (SLEEVE_FRONT + 0.3, 5.6), (SLEEVE_BACK - 0.3, 5.6),
                         (SLEEVE_BACK, 5.9), (SLEEVE_BACK, 7.95), (SLEEVE_BACK - 0.35, 8.3),
                         (SLEEVE_FRONT + 0.35, 8.3), (SLEEVE_FRONT, 7.95)])
@@ -194,7 +217,7 @@ def flex_end():
         out.append(Piece(sleeve.translate((0, y, z)), 'zinc_plated', name='bonded_sleeve', **SMALL))
         arm = i % 2 == 1
         head_x, nut_x = ((-22 + WASHER_THICKNESS, SLEEVE_FRONT - WASHER_THICKNESS) if arm
-                         else (SLEEVE_FRONT - WASHER_THICKNESS, SLEEVE_BACK + WASHER_THICKNESS))
+                         else (far - WASHER_THICKNESS, SLEEVE_BACK + WASHER_THICKNESS))
         direction = 1 if arm else -1
         shank = _bolt_shank(abs(head_x - nut_x))
         for shape, x, sign, spin, mat, name in [

@@ -354,6 +354,41 @@ function EndPart({ e, u, rNeck, ink }: { e: EndDraw; u: number; rNeck: number; i
   return <UJoint u={u * e.f} rNeck={rNeck} outer={e.outer} ink={ink} />;
 }
 
+/** Face of the companion flange behind a centre bearing (in u from the bearing centre), and where the next tube
+ *  starts for the joint that sits there. */
+const CENTER_FACE = { cv: 2.6, flex: 3.1 };
+const centerTube = (j: JointType, u: number) => (j === 'cv' ? CENTER_FACE.cv * u + cvGeometry(u).tube : j === 'flex_disc' ? CENTER_FACE.flex * u + flexGeometry(u).tube : 6.5 * u);
+
+/**
+ * The joint behind a centre bearing, origin at the bearing centre: a U-joint on its end yoke, or a companion flange
+ * on the stub that carries the bolt-on CV joint or the flex disc (the way the 3D parts are built).
+ */
+function CenterJoint({ j, u, rNeck, ink }: { j: JointType; u: number; rNeck: number; ink: Ink }) {
+  if (j !== 'cv' && j !== 'flex_disc')
+    return (
+      <Place x={3.6 * u} y={0}>
+        <UJoint u={u * (SERIES_F[j] ?? 1)} rNeck={rNeck} outer="stub" ink={ink} />
+      </Place>
+    );
+  const cv = j === 'cv';
+  const face = (cv ? CENTER_FACE.cv : CENTER_FACE.flex) * u;
+  const t = 0.5 * u;
+  const r = (cv ? 3.35 : 3.7) * u;
+  return (
+    <g>
+      <Place x={face} y={0}>
+        {cv ? <CvJoint u={u} ink={ink} /> : <FlexDisc u={u} rNeck={rNeck} ink={ink} />}
+      </Place>
+      {/* companion flange on the stub: hub, then the flange the joint bolts to */}
+      <rect x={1.0 * u} y={-1.35 * u} width={face - t - 1.0 * u} height={2.7 * u} fill={SOLID} stroke-width={ink.w} />
+      <rect x={face - t} y={-r} width={t} height={2 * r} rx={0.12 * u} fill={SOLID} stroke-width={ink.w} />
+      {/* flex disc: the hardware of the companion arms sits on its back face */}
+      {!cv && <rect x={face - t - 0.62 * u} y={-3.32 * u} width={0.62 * u} height={0.74 * u} fill={SOLID} stroke-width={ink.thin} />}
+      {!cv && <rect x={face - t - 0.5 * u} y={2.65 * u} width={0.5 * u} height={0.6 * u} fill={SOLID} stroke-width={ink.thin} />}
+    </g>
+  );
+}
+
 const DETAIL_H = 168;
 
 export function MeasureDiagram({ n }: { n: NormalizedShaft; position?: Position }) {
@@ -394,7 +429,7 @@ export function MeasureDiagram({ n }: { n: NormalizedShaft; position?: Position 
   const H = dimA + 52;
   const tubes: [number, number][] = [];
   for (let i = 0; i <= supports; i++) {
-    const a = i === 0 ? xf + gf.tube : xs[i - 1]! + 6.5 * u;
+    const a = i === 0 ? xf + gf.tube : xs[i - 1]! + centerTube(n.centerJoint, u);
     const b = i === supports ? xr - gr.tube : xs[i]! - 6.9 * u;
     if (b > a + 4) tubes.push([a, b]);
   }
@@ -420,8 +455,8 @@ export function MeasureDiagram({ n }: { n: NormalizedShaft; position?: Position 
             <Place x={x} y={0}>
               <CenterSupportSide u={u} kind={support2(i)} ink={ink} />
             </Place>
-            <Place x={x + 3.6 * u} y={0}>
-              <UJoint u={u * (SERIES_F[n.centerJoint] ?? 1)} rNeck={rt} outer="stub" ink={ink} />
+            <Place x={x} y={0}>
+              <CenterJoint j={n.centerJoint} u={u} rNeck={rt} ink={ink} />
             </Place>
           </g>
         ))}
@@ -467,7 +502,8 @@ export function MeasureDiagram({ n }: { n: NormalizedShaft; position?: Position 
             let body: preact.JSX.Element;
             let refX = 0;
             if (pnl.key === 'center') {
-              const cx = pw / 2;
+              // a companion flange and its joint run longer than a U-joint: slide the view so the next tube shows
+              const cx = pw / 2 - Math.max(0, centerTube(n.centerJoint, du) - 8 * du);
               refX = cx;
               const sk = support2(0);
               body = (
@@ -477,12 +513,12 @@ export function MeasureDiagram({ n }: { n: NormalizedShaft; position?: Position 
                   <Swage x0={cx - 6.9 * du} x1={cx - 5.6 * du} r0={drt} r1={1.25 * du} ink={dink} />
                   <rect x={cx - 5.6 * du} y={-1.05 * du} width={4.6 * du} height={2.1 * du} fill={SOLID} stroke-width={dink.w} />
                   <Boot x0={cx - 5.2 * du} x1={cx - 1.6 * du} r0={1.8 * du} r1={1.32 * du} folds={4} ink={dink} />
-                  <Tube x0={cx + 6.5 * du} x1={pw + 40} r={drt} wall={dwall} ink={dink} weight={false} />
+                  <Tube x0={cx + centerTube(n.centerJoint, du)} x1={pw + 40} r={drt} wall={dwall} ink={dink} weight={false} />
                   <Place x={cx} y={0}>
                     <CenterSupportSide u={du} kind={sk} ink={dink} />
                   </Place>
-                  <Place x={cx + 3.6 * du} y={0}>
-                    <UJoint u={du * (SERIES_F[n.centerJoint] ?? 1)} rNeck={drt} outer="stub" ink={dink} />
+                  <Place x={cx} y={0}>
+                    <CenterJoint j={n.centerJoint} u={du} rNeck={drt} ink={dink} />
                   </Place>
                 </g>
               );

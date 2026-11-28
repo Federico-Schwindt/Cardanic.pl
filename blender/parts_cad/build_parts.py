@@ -79,6 +79,8 @@ XC2 = XC - Y.DC_SPAN      # second cross of the double cardan head
 PART_SCALE = {n: 1.9 for n in ("double_cardan", "double_cardan_flange6", "double_cardan_lobed", "double_cardan_slip",
                                "double_cardan_weld")}
 PART_SCALE["center_bearing"] = 1.35
+PART_SCALE["center_bearing_flex"] = 1.5
+PART_SCALE["center_bearing_dc"] = 2.55
 
 
 def double_cardan(outer):
@@ -130,6 +132,9 @@ PARTS = {
     'flex_end': module_part('flex', 'flex_end'),
     'cv_end': module_part('cv', 'cv_end'),
     'center_bearing': module_part('center', 'center_bearing'),
+    'center_bearing_cv': module_part('center', 'center_bearing_cv'),
+    'center_bearing_flex': module_part('center', 'center_bearing_flex'),
+    'center_bearing_dc': module_part('center', 'center_bearing_dc'),
     'carrier_oem': module_part('carriers', 'carrier_oem', up_y=True),
 }
 

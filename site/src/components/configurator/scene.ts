@@ -6,8 +6,10 @@
  *  - axis is +X, origin at the weld point where the tube starts, the part extends toward -X.
  *    The front end is used as authored; the rear end is mirrored with scale.x = -1.
  *  - the root node may carry glTF extras: weld_r_mm (tube radius at the weld, the tube is swaged to it).
- *  - center_bearing.glb extends +X from the front tube weld to the next tube weld and carries
- *    userData.length_mm (glTF extras) for that span, plus weld_r2_mm for the second weld.
+ *  - center_bearing*.glb extend +X from the front tube weld to the next tube weld and carry
+ *    userData.length_mm (glTF extras) for that span, plus weld_r2_mm for the second weld. One file per centre
+ *    joint: center_bearing (U-joint, scaled by series), center_bearing_cv (companion flange and bolt-on CV; the
+ *    race, its bolts, the can and the clamps are built here), center_bearing_flex, center_bearing_dc.
  *  - U-joint parts (and the U-joint center bearing) are scaled by series
  *    (1310 0.89, 1330 0.95, 1350 1.0, 1410 1.12, 1480 1.2); they are authored as a 1350.
  *  - materials are matched by name (paint_*, steel_machined, steel_faced, steel_cup, steel_black_oxide,
@@ -89,6 +91,9 @@ type PartFile =
   | 'double_cardan_weld'
   | 'cv_end'
   | 'center_bearing'
+  | 'center_bearing_cv'
+  | 'center_bearing_flex'
+  | 'center_bearing_dc'
   | 'carrier_oem';
 type Measured = {
   root: THREE.Object3D;
@@ -1319,7 +1324,7 @@ class PartLibrary {
           if (/steel_faced/i.test(src.name)) flattenNormals(m.geometry);
         }
       });
-      const center = file === 'center_bearing';
+      const center = file.startsWith('center_bearing');
       const lenMm = findExtraMm(root, 'length_mm');
       const weldMm = findExtraMm(root, 'weld_r_mm');
       const weld2Mm = findExtraMm(root, 'weld_r2_mm');
@@ -1933,13 +1938,43 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
     return { sig: `p:uj:${kind}:${fit.flange}:${fit.splines}:${fit.splineDiaMm}:${s}`, m: buildUJEnd(M, kind, fit), scale: s };
   }
 
-  function centerPart(n: NormalizedShaft): PartPick {
-    if (isUJ(n.centerJoint)) {
+  function centerPart(n: NormalizedShaft, kit: boolean): PartPick {
+    const j = n.centerJoint;
+    if (isUJ(j)) {
       const g = lib.get('center_bearing');
-      const s = SERIES_SCALE[n.centerJoint] ?? 1;
-      if (g) return { sig: `glb:${n.centerJoint}`, m: g, scale: s, hide: /support_bracket|support_bush/ };
+      const s = SERIES_SCALE[j] ?? 1;
+      if (g) return { sig: `glb:${j}`, m: g, scale: s, hide: /support_bracket|support_bush/ };
+    } else if (j === 'cv') {
+      const g = lib.get('center_bearing_cv');
+      if (g) {
+        // the GLB brings the stub, its companion flange, the boot, the shaft and the weld adapter of the next tube;
+        // the race bolted to that flange, the can and the clamps are built here (stations run back from that weld)
+        const x = g.extras ?? {};
+        const span = g.span ?? 0.3276;
+        const tip = -(x.cv_tip_mm ?? 145.6) / 1000;
+        const can = -(x.can_at_mm ?? 93.6) / 1000;
+        const bootR = (x.boot_r_mm ?? 48.75) / 1000;
+        const shaftR = (x.shaft_r_mm ?? 13) / 1000;
+        const clampX = -(x.clamp_at_mm ?? 40.35) / 1000;
+        return {
+          sig: 'glb:cv',
+          m: g,
+          scale: 1,
+          extra: {
+            sig: `ccv:${kit}`,
+            build: () => {
+              const o = buildCVInterface(M, 6, 100, kit, tip, can, bootR, shaftR, clampX).g;
+              o.position.x = span;
+              return o;
+            },
+          },
+        };
+      }
+    } else {
+      const g = lib.get(j === 'double_cardan' ? 'center_bearing_dc' : 'center_bearing_flex');
+      if (g) return { sig: `glb:${j}`, m: g, scale: 1 };
     }
-    return { sig: `p:${n.centerJoint}`, m: buildCenter(M, n.centerJoint), scale: 1 };
+    return { sig: `p:${j}`, m: buildCenter(M, j), scale: 1 };
   }
 
   function disposeObj(o: THREE.Object3D, ownGeometry: boolean) {
@@ -2087,7 +2122,7 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       disposeCarrier(c.carrier);
     }
     for (let i = 0; i < count; i++) {
-      const c = withNeck(centerPart(n), R);
+      const c = withNeck(centerPart(n, kit), R);
       const support = i === 0 ? n.centerSupport : n.centerSupport2;
       const prev = centers[i] ?? null;
       const slot = makeSlot(prev, { ...c, sig: `${c.sig}:${c.scale}` }, false, false);
