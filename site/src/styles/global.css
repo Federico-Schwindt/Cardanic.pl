@@ -30,7 +30,7 @@
   --color-line-strong: rgb(236 236 232 / 0.18);
   --color-bone: #ececE8;
   --color-mute: #a2a29c;
-  --color-dim: #73736e;
+  --color-dim: #85857f; /* AA on ink, ink-2 and ink-3 (4.6:1 or better) */
   --color-signal: #ff5b14;
   --color-signal-hi: #ff7a3d;
   --color-label: #f2f2ed;
@@ -81,6 +81,13 @@
   html {
     scroll-behavior: smooth;
   }
+  /* Large desktops: the whole rem system grows with the viewport, 100% at 1600px to 125% at 2240px,
+     so a 1920 or 2560 screen gets a larger page instead of a 1400px column in a wide black field. */
+  @media (min-width: 1600px) {
+    html {
+      font-size: clamp(100%, calc(100% + (100vw - 1600px) * 0.00625), 125%);
+    }
+  }
 }
 
 @layer components {
@@ -117,7 +124,7 @@
   }
   .wrap {
     width: 100%;
-    max-width: 1400px;
+    max-width: 87.5rem;
     margin-inline: auto;
     padding-inline: 1.25rem;
   }

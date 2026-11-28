@@ -10,7 +10,7 @@ type Vehicle = { slug: string; make: string; model: string; generation: string }
 type Order = { number: string; status: string; total: number; created_at: string; items: { name: string; qty: number }[] };
 type Car = { id: number; label: string; vehicle_slug: string | null; notes: string | null };
 
-function AuthForm() {
+function AuthForm({ base }: { base: string }) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [f, setF] = useState({ name: '', email: '', password: '' });
   const [err, setErr] = useState('');
@@ -30,7 +30,8 @@ function AuthForm() {
     }
   };
   return (
-    <div class="max-w-md">
+    <div class="grid gap-14 lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:gap-24">
+    <div>
       <div class="flex gap-6 border-b border-line">
         {(['login', 'register'] as const).map((m) => (
           <button type="button" onClick={() => setMode(m)} class={`-mb-px border-b-2 pb-3 text-sm font-semibold uppercase tracking-[0.06em] ${mode === m ? 'border-signal text-bone' : 'border-transparent text-mute'}`}>
@@ -46,6 +47,29 @@ function AuthForm() {
         {err && <p class="field-error">{err}</p>}
         <button class="btn btn-primary justify-self-start" disabled={busy}>{busy ? 'Please wait...' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
       </form>
+    </div>
+    <aside class="self-start border-t border-line pt-10 lg:border-l lg:border-t-0 lg:pl-12 lg:pt-1">
+      <p class="eyebrow">What the account keeps</p>
+      <ul class="mt-6 grid max-w-[44ch] gap-7">
+        {(
+          [
+            ['package', 'Your orders', 'Every order with its status, from engineering check to dispatch.'],
+            ['car-profile', 'Your garage', 'Save your cars and jump straight to the parts that fit them.'],
+          ] as const
+        ).map(([icon, t, d]) => (
+          <li class="flex gap-4">
+            <span class="mt-0.5 text-signal"><Icon name={icon} size={22} /></span>
+            <div>
+              <p class="font-semibold leading-snug">{t}</p>
+              <p class="mt-1 text-sm leading-relaxed text-mute">{d}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p class="mt-9 max-w-[44ch] border-t border-line pt-6 text-sm leading-relaxed text-dim">
+        You can order without an account. <a class="text-mute underline decoration-line-strong underline-offset-4 hover:text-bone" href={`${base}/track`}>Track an order</a> with its number and email.
+      </p>
+    </aside>
     </div>
   );
 }
@@ -65,7 +89,7 @@ export default function Account({ vehicles, base }: { vehicles: Vehicle[]; base:
     api<Car[]>('/me/garage', { token: session.token }).then(setGarage).catch(() => {});
   }, [session?.token]);
 
-  if (!session) return <AuthForm />;
+  if (!session) return <AuthForm base={base} />;
   const staff = session.user.role !== 'customer';
   const addCar = async (e: Event) => {
     e.preventDefault();

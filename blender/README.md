@@ -10,25 +10,39 @@ Label texture: `blender/assets/tex/label.png` (generated, Bahnschrift).
 
 # Configurator parts (real driveshaft hardware for /custom)
 
-`site/public/models/parts/*.glb` are generated from Federico's UDS parametric pipeline (`blender/uds/pipeline/`):
-forged yokes, crosses and the flex disc are SDF meshes, the rest are turned profiles. The exporter patches the
-pipeline for the web: bearing caps pressed 1.9 mm below a wide machined spot face with a 1 mm edge chamfer, outside snap
-rings in a bore chamfer with one end gap, a forging parting line on the yokes, a moulded flex disc with through windows
-and alternating hardware at all six bushings (written by Codex). The caps are exported as their own mesh with cap-local
-UVs (`gltfpack -kv` keeps them); the viewer presses the maker's mark into them with a normal map.
+`site/public/models/parts/*.glb` are exact B-rep CAD models (`blender/parts_cad/`, build123d on OCCT 8) finished in
+Blender. They replaced the SDF/voxel meshes of `export_config_parts.py` (kept for reference, no longer used).
 
-    python blender/export_config_parts.py                 # all parts
-    python blender/export_config_parts.py --only cv_end   # one part (comma list)
-    python blender/export_config_parts.py --no-preview    # skip the Eevee previews
-    python blender/export_config_parts.py --lite-only     # only the phone set (<name>_lite.glb)
+- `cadlib.py` - helpers: turned profiles with true arc fillets, chamfered hexes, multi-radius fillets (risky ones run in
+  a child process, `fillet_worker.py`, because OCCT can crash on awkward chains), face classification, tessellation
+  with analytic per-vertex normals (every B-rep face meshed on its own, `MinSize` keeps small fillets on big radii from
+  shattering), normal welding across tangent seams.
+- `ujoint.py` - Spicer 1350, inside-lock: cups (30.2 mm, 92.1 mm across the faces, recessed 1.2 mm below the spot face),
+  DIN 472 circlips with lugs and tool holes in a bore groove, lip seals, forged cross with ground trunnions and trimmed
+  forging flats, grease zerk.
+- `yokes.py` - forgings from a turned blank: ears trimmed by the eye outline (tangent flanks), forged rolls, milled ear
+  flats with a circular spot face, saddle cut about the bore axis with blended corners, then the machined features
+  (bores, mouth chamfers, circlip grooves, flange faces, pilot recess, chamfered bolt holes). Tube (weld) yoke, flange
+  yoke (round 4 bolt, 6 bolt DIN style, lobed 4 arm), slip yoke with expansion plug, end yoke, double cardan H-yoke.
+- `flex.py`, `cv.py`, `carriers.py` (written by Codex) - BMW-style guibo end with alternating M10 hardware, CV tube
+  adapter and boot, OEM pressed-steel centre bearing hanger (`carrier_oem`, loaded by the viewer for the OEM option).
+- `center.py` - centre bearing section: swaged stub, ribbed boot with clamps, sealed bearing, slingers, nut, end yoke,
+  U-joint, next tube yoke.
+- `build_parts.py` (CAD venv) -> `out/mesh/*.npz`; `blender_stage.py` (Blender) -> named materials, the CAD normals as
+  custom split normals, cup UVs for the stamp, root extras, GLB + Cycles previews; `make_parts.py` runs it all and packs.
 
-Needs the system Python with numpy + scikit-image, Blender 5.3 at `D:\Blender\blender.exe` and Node (the last step runs
-`npx -y gltfpack -cc -kn -km -ke -vn 10`, meshopt; Draco/KTX2 are not supported by the viewer). Previews of every part go
-to `blender/renders/config_parts/`, intermediate GLBs and the build log to `blender/uds/out/config_parts/`.
+    D:/DevCache/cadenv/Scripts/python.exe -m pip install build123d     # once (uv venv on D:, Python 3.11)
+    python blender/parts_cad/make_parts.py                    # all parts, full + phone set, budget check
+    python blender/parts_cad/make_parts.py --only cv_end,flex_end --preview
+    python blender/parts_cad/make_parts.py --install          # copy into site/public/models/parts when all pass
+
+Budgets after `gltfpack -cc -kn -km -ke -kv -vtf -vn 10` (meshopt): desktop part <= 380 KB, phone part <= 230 KB, and
+`ujoint_end_flange_lite` + `ujoint_end_slip_lite` (the default phone build) <= 265 KB together. Previews go to
+`blender/parts_cad/out/prev/`.
 
 Parts: `flex_end`, `ujoint_end_flange` (round 4 bolt), `ujoint_end_flange6`, `ujoint_end_flange_lobed`, `ujoint_end_slip`,
 `ujoint_end_weld` (loose outboard caps), `double_cardan` (CV head, round 4 bolt flange), `double_cardan_flange6`,
-`double_cardan_lobed`, `double_cardan_slip`, `double_cardan_weld`, `cv_end`, `center_bearing`.
+`double_cardan_lobed`, `double_cardan_slip`, `double_cardan_weld`, `cv_end`, `center_bearing`, `carrier_oem`.
 Contract (see the header of `site/src/components/configurator/scene.ts`): metres, axis +X, origin at the tube weld, end
 parts run toward -X, the centre bearing runs +X over `length_mm`; joints are authored as a Spicer 1350 and the viewer
 scales them per series. The root node carries `weld_r_mm` (tube radius at the weld). Every part also exists as
@@ -39,4 +53,6 @@ it goes (root extras, mm from the weld): slip parts carry `barrel_at_mm` / `barr
 from the spline count and diameter), `cv_end` carries `cv_tip_mm`, `can_at_mm`, `boot_r_mm`, `shaft_r_mm`,
 `clamp_at_mm` (outer race with the selected bolt count and pitch circle, can, clamps, bolts with the hardware kit),
 `center_bearing` carries `bearing_at_mm`, `bearing_r_mm`, `stub_r_mm`, `joint_at_mm` (the OEM / Cardanic PU / JXB
-carrier is built at its real size, independent of the joint series). The in-tube slip is fully procedural.
+carrier is built at its real size, independent of the joint series; the OEM one comes from `carrier_oem.glb`,
+modelled round a 34 mm bearing seat with the bearing centre at the origin, scaled to the bearing). The in-tube slip
+is fully procedural.

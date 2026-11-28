@@ -41,7 +41,7 @@ const meta = [p.power_rating_hp ? `${p.power_rating_hp}HP+` : '', kind, p.catego
     {img?.reference && <span class="absolute bottom-3 left-3 text-[0.68rem] text-dim">Reference image</span>}
   </div>
   <div class="flex flex-1 flex-col gap-3 p-4">
-    <h3 class="font-semibold leading-snug text-bone [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">{p.name}</h3>
+    <h3 class="min-h-[2.75em] font-semibold leading-snug text-bone [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">{p.name}</h3>
     <p class="text-[0.78rem] text-dim">{meta.join(' · ')}</p>
     <div class="mt-auto flex items-center justify-between gap-3 border-t border-line pt-3">
       <p class="font-semibold"><Price eur={p.price_eur} from={p.price_from} /></p>

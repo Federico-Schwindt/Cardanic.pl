@@ -15,12 +15,30 @@ const cats = Object.entries(CATEGORY_LABEL);
 const cars = vehicles.map((v) => ({ slug: v.slug, make: v.make, label: vehicleText(v), short: `${v.model}${v.generation ? ` ${v.generation}` : ''}${v.years ? ` (${v.years})` : ''}` }));
 const data = { cars, cats: CATEGORY_LABEL, wa: CONTACT.whatsapp, custom: url('custom'), names: Object.fromEntries(products.map((p) => [p.slug, p.name])) };
 const n = products.length;
+const catCount = (k: string) => products.filter((p) => p.category === k).length;
 ---
 
 <Base title="Shop" description="Upgraded 1000HP+ driveshafts, Cardanic PU center supports, JXB Performance carriers, components and services.">
-  <section class="wrap pt-14 md:pt-20">
-    <h1 class="display text-[clamp(2.6rem,6vw,5rem)]">Shop</h1>
-    <p class="mt-4 max-w-[52ch] text-mute">Search by OE number, filter by car, or open the configurator for a shaft built to your measurements.</p>
+  <section class="wrap grid gap-10 pt-14 md:pt-20 lg:grid-cols-12 lg:items-end">
+    <div class="lg:col-span-6">
+      <h1 class="display text-[clamp(2.6rem,6vw,5rem)]">Shop</h1>
+      <p class="mt-4 max-w-[52ch] text-mute">Search by OE number, filter by car, or open the configurator for a shaft built to your measurements.</p>
+    </div>
+    <!-- the range at a glance; each figure is a one-click category filter -->
+    <nav class="hidden lg:col-span-6 lg:block" aria-label="Categories">
+      <ul class="grid grid-cols-4">
+        {
+          cats.map(([k, v]) => (
+            <li class="border-l border-line">
+              <a href={url(`shop?category=${k}`)} data-shop-cat={k} class="group block py-1 pl-5 pr-2">
+                <span class="numeral block text-[1.9rem] text-bone transition-colors duration-200 group-hover:text-signal group-aria-[current=true]:text-signal">{catCount(k)}</span>
+                <span class="mt-2 block text-sm text-mute transition-colors duration-200 group-hover:text-bone">{v}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
   </section>
 
   <section class="mt-10 border-y border-line bg-ink/90 md:sticky md:top-[72px] md:z-30 md:backdrop-blur-md">
@@ -372,5 +390,20 @@ const n = products.length;
   });
   clear.addEventListener('click', reset);
   $('[data-clear-sheet]').addEventListener('click', reset);
+  // header category figures: toggle the category filter in place instead of reloading
+  const cat$ = field('category');
+  const catLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-shop-cat]')];
+  const markCat = () => catLinks.forEach((a) => a.setAttribute('aria-current', String(a.dataset.shopCat === cat$.value)));
+  catLinks.forEach((a) =>
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      cat$.value = cat$.value === a.dataset.shopCat ? '' : a.dataset.shopCat!;
+      cat$.dispatchEvent(new Event('change', { bubbles: true }));
+    }),
+  );
+  form.addEventListener('change', markCat);
+  clear.addEventListener('click', markCat);
+  chips.addEventListener('click', () => queueMicrotask(markCat));
+  markCat();
   apply();
 </script>

@@ -45,3 +45,6 @@ tools/cfg-audit/*.png
 tools/cfg-audit/*.log
 tools/.icon-sheet.mjs
 tools/icon-sheet.html
+
+# launch film renders (large binaries, kept out of the repo)
+video/

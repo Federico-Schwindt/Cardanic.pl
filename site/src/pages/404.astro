@@ -1,12 +1,40 @@
 ---
 import Base from '../layouts/Base.astro';
-import { url } from '../lib/url.ts';
+import Icon from '../components/ui/Icon.astro';
+import { url, waLink } from '../lib/url.ts';
+
+const links = [
+  ['shop', 'Shop all parts', 'Driveshafts, center supports, joints and services'],
+  ['custom', 'Build a custom shaft', 'Length, tube and joints with a live price'],
+  ['track', 'Track an order', 'Order number and email, no account needed'],
+] as const;
 ---
 
 <Base title="Not found">
-  <section class="wrap py-32">
-    <p class="mono text-signal">404</p>
-    <h1 class="display mt-4 text-[clamp(2.4rem,5vw,4rem)]">This part is not on the shelf.</h1>
-    <div class="mt-10 flex gap-3"><a class="btn btn-primary" href={url('shop')}>Shop</a><a class="btn btn-ghost" href={url('')}>Home</a></div>
+  <section class="wrap grid gap-14 py-24 md:py-32 lg:grid-cols-12 lg:gap-12">
+    <div class="lg:col-span-7">
+      <p class="mono text-signal">404</p>
+      <h1 class="display mt-4 text-[clamp(2.4rem,5vw,4rem)]">This part is not on the shelf.</h1>
+      <p class="mt-5 max-w-[46ch] text-lg text-mute">The page moved or never existed. If you were looking for a shaft, send us the OE number or a photo and we will find it.</p>
+      <div class="mt-9 flex flex-wrap gap-3">
+        <a class="btn btn-primary" href={url('shop')}>Shop</a>
+        <a class="btn btn-ghost" href={waLink('Hi Cardanic, I am looking for a driveshaft. OE number / car: ')} target="_blank" rel="noopener"><Icon name="whatsapp" size={18} /> Ask on WhatsApp</a>
+      </div>
+    </div>
+    <ul class="self-end border-t border-line lg:col-span-5">
+      {
+        links.map(([href, t, d]) => (
+          <li class="border-b border-line">
+            <a href={url(href)} class="group flex items-center justify-between gap-6 py-5 transition-colors hover:text-signal">
+              <span>
+                <span class="block font-semibold">{t}</span>
+                <span class="mt-1 block text-sm text-mute">{d}</span>
+              </span>
+              <Icon name="arrow-right" size={18} class="shrink-0 text-mute transition-transform duration-300 group-hover:translate-x-1 group-hover:text-signal" />
+            </a>
+          </li>
+        ))
+      }
+    </ul>
   </section>
 </Base>

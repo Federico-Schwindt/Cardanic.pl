@@ -80,6 +80,18 @@ export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, shadow = tr
   return m;
 }
 
+/**
+ * Smooth normals across faces that meet at less than `deg`, crisp edges beyond. three's toCreasedNormals hashes
+ * positions at 0.01 units (1 cm in this metre frame, which welds mm-scale detail into facets), so it runs in mm.
+ */
+export function creased(geo: THREE.BufferGeometry, deg = 20) {
+  geo.scale(1000, 1000, 1000);
+  const out = toCreasedNormals(geo, THREE.MathUtils.degToRad(deg));
+  out.scale(0.001, 0.001, 0.001);
+  if (out !== geo) geo.scale(0.001, 0.001, 0.001);
+  return out;
+}
+
 /** Extrude an XY outline (m) along +Z by depth mm, including the edge bevel (mm). */
 export function plateGeo(shape: THREE.Shape, depth: number, bevel = 0.7, curveSegments = 24) {
   const geo = new THREE.ExtrudeGeometry(shape, {
@@ -90,7 +102,7 @@ export function plateGeo(shape: THREE.Shape, depth: number, bevel = 0.7, curveSe
     bevelSegments: 2,
     curveSegments,
   }).translate(0, 0, bevel * MM);
-  const out = toCreasedNormals(geo, THREE.MathUtils.degToRad(20));
+  const out = creased(geo, 20);
   if (out !== geo) geo.dispose();
   return out;
 }
@@ -143,7 +155,7 @@ function clampBand(x: number, r: number, halfWidth: number, thickness: number) {
   return latheX(filleted([
     [x - halfWidth, r], [x - halfWidth, r + thickness],
     [x + halfWidth, r + thickness], [x + halfWidth, r],
-  ], 0.45, 2), 48);
+  ], 0.45, 2), 96);
 }
 
 /**
@@ -178,25 +190,25 @@ export function buildCVInterface(
   // The flat face ends exactly at the turned rim and the countersink lips.
   // Full-circle absarc uses twice curveSegments; match the lathes at those seams.
   const faceShape = mmShape(sh => sh.absarc(0, 0, (Rh - 0.9) * MM, 0, TAU, false));
-  g.add(mesh(axialPlate(pierce(faceShape, holeR + 0.6, opening), face, split - face, 0, 32), M.zincDark));
+  g.add(mesh(axialPlate(pierce(faceShape, holeR + 0.6, opening), face, split - face, 0, 64), M.zincDark));
   g.add(mesh(latheX([
     [face, Rh - 0.9], [face + 0.9, Rh], [split, Rh], [split, Rh - 0.9],
   ], 160), M.zincDark));
 
   const backBevel = 0.45;
   const lobes = mmShape(sh => {
-    const steps = n * 40;
+    const steps = n * 64;
     for (let j = 0; j < steps; j++) {
       const a = (j * TAU) / steps;
       const lobe = (1 + Math.cos(n * (a - firstAngle))) / 2;
-      const r = ((Rh - 0.6) * (0.93 + 0.07 * lobe) - backBevel) * MM;
+      const r = ((Rh - 0.6) * (0.985 + 0.015 * lobe) - backBevel) * MM;
       if (j === 0) sh.moveTo(r, 0);
       else sh.lineTo(r * Math.cos(a), r * Math.sin(a));
     }
     sh.closePath();
   });
   g.add(mesh(axialPlate(pierce(lobes, holeR + backBevel, opening + backBevel),
-    split, back - split, backBevel, 32), M.zincDark));
+    split, back - split, backBevel, 64), M.zincDark));
 
   for (const p of centres) {
     // Rotating +Z onto +X maps outline (u, v) to (y, z) = (v, -u).
@@ -233,9 +245,16 @@ export function buildCVInterface(
     [back - 0.8, lipR], [back - 0.3, lipR], [back - 0.3, seatR],
     [back + (can - back) * 0.55, seatR],
     [can - 2, boot + 1.1], [can, boot - 0.6],
-  ], 1.2), 64), M.zinc));
+  ], 1.2), 128), M.zinc));
+  const clampEar = (x: number, r: number, a: number) => {
+    const ear = new RoundedBoxGeometry(5.6 * MM, 3.4 * MM, 6.2 * MM, 2, 0.9 * MM);
+    ear.translate(0, (r + 2.4) * MM, 0).rotateX(a).translate(x * MM, 0, 0);
+    g.add(mesh(ear, M.zinc, false));
+  };
   g.add(mesh(clampBand(smallClampX / MM, shaftR / MM + 1.6, 3.2, 1.7), M.zinc, false));
+  clampEar(smallClampX / MM, shaftR / MM + 1.6, 0.9);
   g.add(mesh(clampBand(can + 3.6, boot + 0.4, 3.2, 1.7), M.zinc, false));
+  clampEar(can + 3.6, boot + 0.4, 2.1);
   return { g, Rh: Rh * MM };
 }
 
@@ -258,8 +277,8 @@ export function buildSlipBarrel(
   const r0 = rStart / MM;
   const length = x0 - xt;
   const floor = xt + Math.min(46 / s, length * 0.5);
-  const lead = Math.min(0.8 / s, (floor - xt) / 2);
-  const flare = lead * Math.tan(Math.PI / 6);
+  const lead = Math.min(1.5 / s, (floor - xt) / 2);
+  const flare = lead;
   const bandEnd = xt + length * 0.6;
   const journal = wall + 0.25 / s;
   const groove = Math.min(6 / s, (bandEnd - xt) * 0.5);
@@ -271,13 +290,13 @@ export function buildSlipBarrel(
     [xt + lead, root], [xt, root + flare], [xt, wall - flare], [xt + lead, journal],
     [xt + groove - grooveHalf, journal], [xt + groove - grooveHalf / 2, wall - 0.45 / s],
     [xt + groove + grooveHalf / 2, wall - 0.45 / s], [xt + groove + grooveHalf, journal],
-    [bandEnd - 0.25 / s, journal], [bandEnd, wall],
+    [bandEnd - 1.2 / s, wall],
   ];
-  g.add(mesh(latheX(journalProfile, 96), M.machined));
+  // the seal journal blends into the plain barrel in one turned profile, so the normals stay continuous
   const neck = x0 - Math.min(9 / s, length * 0.3);
-  g.add(mesh(latheX(filleted([
-    [bandEnd, wall], [neck, wall], [x0 - (x0 - neck) / 3, r0], [x0, r0], [x0, 0],
-  ], 0.6 / s, 2), 96), M.machined));
+  g.add(mesh(latheX(journalProfile.concat(filleted([
+    [bandEnd - 1.2 / s, wall], [neck, wall], [x0 - (x0 - neck) / 3, r0], [x0, r0], [x0, 0],
+  ], 0.6 / s, 2).slice(1)), 128), M.machined));
 
   const teeth = mmShape(sh => sh.absarc(0, 0, (root + 0.35 / s) * MM, 0, TAU, false));
   teeth.holes.push(splinePath(n, root * MM, tip * MM));

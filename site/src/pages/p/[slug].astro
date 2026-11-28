@@ -55,8 +55,24 @@ const specs = [
 const hasReal = p.images.some((i) => !i.reference);
 const shown = hasReal ? p.images.filter((i) => !i.reference) : p.images;
 const lead = shown[0];
-const leadCut = lead ? `cut/${lead.src.split('/').pop()}` : '';
-const gallery = [...(lead && hasImage(leadCut) ? [{ src: leadCut, alt: lead.alt, reference: lead.reference, cut: true }] : []), ...shown.map((i) => ({ ...i, cut: false }))];
+// Lead slide: the studio packshot (composed to bleed off a 4:3 frame), else the cutout, then the real photos.
+const leadName = lead ? lead.src.split('/').pop()! : '';
+const leadKey = lead ? [`pack/${leadName}`, `cut/${leadName}`].find(hasImage) : undefined;
+type Slide = { src: string; alt: string; reference?: boolean; kind: 'pack' | 'cut' | 'photo' };
+const gallery: Slide[] = [
+  ...(lead && leadKey ? [{ src: leadKey, alt: lead.alt, reference: lead.reference, kind: leadKey.startsWith('pack/') ? ('pack' as const) : ('cut' as const) }] : []),
+  ...shown.map((i) => ({ ...i, kind: 'photo' as const })),
+];
+const slideClass = (g: Slide) =>
+  g.kind === 'pack'
+    ? 'object-contain drop-shadow-[0_40px_40px_rgba(0,0,0,0.6)]'
+    : g.kind === 'cut'
+      ? 'object-contain p-[7%] drop-shadow-[0_40px_40px_rgba(0,0,0,0.6)]'
+      : g.reference
+        ? 'object-contain bg-[#e9e9e6] p-8'
+        : 'object-cover';
+// "two-piece" must not break at its hyphen in the title
+const titleWords = p.name.split(' ');
 const first = lead;
 const carName = fit[0] ? `${fit[0].make} ${vehicleLabel(fit[0])}` : undefined;
 const jsonld = {
@@ -79,9 +95,9 @@ const jsonld = {
     <a href={url(`shop?category=${p.category}`)} class="hover:text-bone">{CATEGORY_LABEL[p.category]}</a>
   </nav>
 
-  <section class="wrap mt-6 grid gap-10 lg:grid-cols-[1.25fr_1fr] lg:gap-16">
-    <div data-gallery>
-      <div class="chamfer-lg relative aspect-[4/5] overflow-hidden bg-[radial-gradient(70%_60%_at_50%_45%,#25262b_0%,#0f1012_75%)] md:aspect-[5/6]">
+  <section class="wrap mt-6 grid gap-10 lg:grid-cols-[1.18fr_1fr] lg:grid-rows-[auto_1fr] lg:gap-x-16 lg:gap-y-14">
+    <div data-gallery class="min-w-0 lg:col-start-1 lg:row-start-1">
+      <div class="chamfer-lg relative aspect-[4/3] overflow-hidden bg-[radial-gradient(75%_70%_at_50%_45%,#26272c_0%,#101113_78%)]">
         <div class="grid-bg absolute inset-0 opacity-50"></div>
         {
           gallery.map((img, i) => (
@@ -92,7 +108,7 @@ const jsonld = {
                 sizes="(min-width: 1024px) 55vw, 100vw"
                 priority={i === 0}
                 class="block h-full"
-                imgClass={`h-full w-full ${img.cut ? 'object-contain p-[8%] drop-shadow-[0_40px_40px_rgba(0,0,0,0.6)]' : img.reference ? 'object-contain bg-[#e9e9e6] p-8' : 'object-cover'}`}
+                imgClass={`h-full w-full ${slideClass(img)}`}
               />
               {img.reference && <p class="absolute bottom-3 left-3 bg-ink/80 px-2 py-1 text-[0.7rem] text-mute">Reference image</p>}
             </div>
@@ -103,8 +119,8 @@ const jsonld = {
         gallery.length > 1 && (
           <div class="mt-3 grid grid-cols-5 gap-3">
             {gallery.map((img, i) => (
-              <button type="button" data-thumb={i} class:list={['aspect-[4/5] overflow-hidden rounded-[2px] border bg-ink-3 transition-colors hover:border-line-strong', i === 0 ? 'border-signal' : 'border-line']} aria-label={`Show image ${i + 1}`} aria-pressed={i === 0 ? 'true' : 'false'}>
-                <img src={`${base}/img/${img.src}-480.webp`} alt="" class:list={['h-full w-full', img.cut ? 'object-contain p-1.5' : 'object-cover']} loading="lazy" />
+              <button type="button" data-thumb={i} class:list={['aspect-[4/3] overflow-hidden rounded-[2px] border bg-ink-3 transition-colors hover:border-line-strong', i === 0 ? 'border-signal' : 'border-line']} aria-label={`Show image ${i + 1}`} aria-pressed={i === 0 ? 'true' : 'false'}>
+                <img src={`${base}/img/${img.src}-480.webp`} alt="" class:list={['h-full w-full', img.kind === 'pack' ? 'object-contain' : img.kind === 'cut' ? 'object-contain p-1.5' : 'object-cover']} loading="lazy" />
               </button>
             ))}
           </div>
@@ -112,8 +128,15 @@ const jsonld = {
       }
     </div>
 
-    <div class="lg:sticky lg:top-28 lg:self-start">
-      <h1 class="display-md text-[clamp(1.8rem,3.2vw,2.8rem)]">{p.name}</h1>
+    <div class="min-w-0 lg:sticky lg:top-28 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
+      <h1 class="display-md text-[clamp(1.75rem,2.4vw,2.2rem)]">
+        {titleWords.map((w, i) => (
+          <Fragment>
+            {i > 0 && ' '}
+            {w.includes('-') ? <span class="whitespace-nowrap">{w}</span> : w}
+          </Fragment>
+        ))}
+      </h1>
       {
         (fit.length > 0 || p.oe_numbers.length > 0) && (
           <FitmentCheck client:load fits={fit.map(carOpt)} vehicles={vehicles.map(carOpt)} oe={p.oe_numbers} oeIndex={oeIndex} name={p.name} sku={p.sku} base={base} />
@@ -174,7 +197,7 @@ const jsonld = {
       <dl class="mt-10 grid grid-cols-2 gap-px overflow-hidden rounded-[2px] border border-line bg-line">
         {
           specs.map(([k, v]) => (
-            <div class="bg-ink p-4">
+            <div class="bg-ink p-4 last:odd:col-span-2">
               <dt class="text-xs text-dim">{k}</dt>
               <dd class="mono mt-1 text-sm capitalize">{v}</dd>
             </div>
@@ -182,50 +205,54 @@ const jsonld = {
         }
       </dl>
 
+    </div>
+
+    <div class="min-w-0 border-t border-line pt-10 lg:col-start-1 lg:row-start-2 lg:pt-12">
+      <div class="grid gap-10 sm:grid-cols-[1.3fr_1fr] sm:gap-12">
+        <div class="prose-cdn [&>:first-child]:mt-0" set:html={html} />
+        {
+          p.category === 'driveshaft' && (
+            <div class="self-start">
+              <UpgradeLabel size="md" class="w-full" title={p.power_rating_hp ? `${p.power_rating_hp}HP+ UPGRADE` : 'OEM+ UPGRADE'} car={carName} oe={p.oe_numbers} />
+              <p class="mt-4 text-sm leading-relaxed text-mute">Every shaft leaves the workshop with this label: the car, the OE numbers it replaces and its rating.</p>
+            </div>
+          )
+        }
+      </div>
       {
-        p.oe_numbers.length > 0 && (
-          <div class="mt-8">
-            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-dim">OE numbers</p>
-            <ul class="mt-3 flex flex-wrap gap-2">
-              {p.oe_numbers.map((oe) => (
-                <li>
-                  <button type="button" data-copy={oe} class="mono rounded-[2px] border border-line px-2.5 py-1.5 text-xs text-mute transition-colors hover:border-signal hover:text-bone" title="Copy">
-                    {oe}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )
-      }
-      {
-        fit.length > 0 && (
-          <div class="mt-8">
-            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-dim">Fits</p>
-            <ul class="mt-3 grid gap-2 text-sm">
-              {fit.map((v) => (
-                <li class="flex justify-between gap-4 border-b border-line pb-2">
-                  <span>{v.make} {vehicleLabel(v)}</span>
-                  <span class="mono text-xs text-mute">{v.years}</span>
-                </li>
-              ))}
-            </ul>
+        (p.oe_numbers.length > 0 || fit.length > 0) && (
+          <div class="mt-12 grid gap-10 border-t border-line pt-10 sm:grid-cols-2 sm:gap-12">
+            {p.oe_numbers.length > 0 && (
+              <div>
+                <p class="text-xs font-semibold uppercase tracking-[0.08em] text-dim">Replaces OE numbers</p>
+                <ul class="mt-4 flex flex-wrap gap-2">
+                  {p.oe_numbers.map((oe) => (
+                    <li>
+                      <button type="button" data-copy={oe} class="mono rounded-[2px] border border-line px-2.5 py-1.5 text-xs text-mute transition-colors hover:border-signal hover:text-bone" title="Copy">
+                        {oe}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {fit.length > 0 && (
+              <div>
+                <p class="text-xs font-semibold uppercase tracking-[0.08em] text-dim">Fits</p>
+                <ul class="mt-4 grid gap-2 text-sm">
+                  {fit.map((v) => (
+                    <li class="flex justify-between gap-4 border-b border-line pb-2">
+                      <span>{v.make} {vehicleLabel(v)}</span>
+                      <span class="mono text-xs text-mute">{v.years}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         )
       }
     </div>
-  </section>
-
-  <section class="wrap mt-24 grid gap-12 border-t border-line pt-16 lg:grid-cols-[1.25fr_1fr] lg:gap-16">
-    <div class="prose-cdn" set:html={html} />
-    {
-      p.category === 'driveshaft' && (
-        <div class="self-start">
-          <UpgradeLabel size="lg" title={p.power_rating_hp ? `${p.power_rating_hp}HP+ UPGRADE` : 'OEM+ UPGRADE'} car={carName} oe={p.oe_numbers} />
-          <p class="mt-4 max-w-[36ch] text-sm text-mute">Every shaft leaves the workshop with this label: the car, the OE numbers it replaces and its rating.</p>
-        </div>
-      )
-    }
   </section>
 
   {
