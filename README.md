@@ -26,7 +26,7 @@ npm test                        # shared + db + api + site tests
 
 ## Deploy
 - **Site**: push to `main` (or admin "Publish catalog" → `repository_dispatch`) runs `.github/workflows/deploy-site.yml`. Secrets/vars: `DATABASE_URL` (secret), `PUBLIC_API_URL` (variable, the Vercel URL).
-- **API**: `npm run build -w api` then `cd api/deploy && vercel deploy --prod` with env `DATABASE_URL`, `JWT_SECRET`, `ALLOWED_ORIGINS=https://federico-schwindt.github.io`, optional `GITHUB_DISPATCH_TOKEN` (fine-grained, this repo, Actions write) and `GITHUB_REPO`.
+- **API**: `npm run build -w api` then `cd api/deploy && vercel deploy --prod` with env `NODEJS_HELPERS=0` (required: otherwise Vercel consumes the POST body and register/login/orders hang until timeout), `DATABASE_URL`, `JWT_SECRET`, `ALLOWED_ORIGINS=https://federico-schwindt.github.io`, optional `GITHUB_DISPATCH_TOKEN` (fine-grained, this repo, Actions write) and `GITHUB_REPO`.
 
 ## Hero animation
 1. `blender -b --factory-startup -P blender/scene_build.py`
