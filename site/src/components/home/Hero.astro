@@ -1,11 +1,13 @@
 ---
-/** Home hero v3: scroll-scrubbed Blender film behind a first screen that already sells (H1 + vehicle finder),
- *  plain chapter captions, and one glass readout bar with the rated figures and chapter progress. */
+/** Home hero v4: the Blender film behind a first screen that already sells (H1 + vehicle finder), plain chapter
+ *  captions, and one glass readout bar with the rated figures and chapter progress. The film plays by itself once
+ *  (HERO_MODE 'video') or is scrubbed by scrolling ('scroll'); the captions follow its progress either way. */
 import type { Product } from '@cardanic/shared';
 import type { Vehicle } from '../../lib/catalog.ts';
 import manifest from '../../../public/hero/manifest.json';
 import Picture from '../ui/Picture.astro';
 import VehicleFinder from './VehicleFinder.tsx';
+import Icon from '../ui/Icon.astro';
 import { url } from '../../lib/url.ts';
 import { hasImage } from '../../lib/images.ts';
 
@@ -14,8 +16,22 @@ interface Props {
   vehicles: Vehicle[];
 }
 const { products, vehicles } = Astro.props;
-const scrub = manifest.desktop.count > 0;
-const poster = scrub && hasImage('hero/poster') ? 'hero/poster' : 'hero/hero-fallback';
+/**
+ * How the film is shown:
+ *  'video'  - it plays by itself once and holds on its last picture: one small file, smooth on any connection;
+ *  'scroll' - the visitor scrubs it by scrolling. This needs the frame sequences, which are not published by
+ *             default: run `node tools/encode-hero.mjs --sequence` and set this to 'scroll'.
+ */
+const HERO_MODE: 'video' | 'scroll' = 'video';
+const film = (manifest as { video?: unknown }).video;
+const mode = HERO_MODE === 'video' && film ? 'video' : manifest.desktop.count > 0 ? 'scroll' : 'still';
+const scrub = mode === 'scroll';
+const moving = mode !== 'still';
+const poster = moving && hasImage('hero/poster') ? 'hero/poster' : 'hero/hero-fallback';
+// scrolled film: the first screen fades as the film starts. Played film: headline and finder stay where they are.
+const firstScreen = scrub ? { 'data-step': '', 'data-in': '0', 'data-out': '0.2' } : {};
+// scrolled film: captions take the headline's place. Played film: they sit beside it, right of the film (desktop only).
+const caption = scrub ? 'absolute bottom-28 md:bottom-36' : 'absolute bottom-36 right-10 max-md:hidden';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 const counts: Record<string, number> = {};
@@ -47,7 +63,7 @@ const readout = [
 const chapters = ['The car', 'The driveline', 'The shaft'];
 ---
 
-<section data-hero data-scrub={scrub ? 'true' : 'false'} data-manifest={JSON.stringify(manifest)} data-base={base} class:list={['relative', scrub ? 'hero-scrub' : '']} style="--p:0">
+<section data-hero data-mode={mode} data-manifest={JSON.stringify(manifest)} data-base={base} class:list={['relative', scrub ? 'hero-scrub' : '']} style="--p:0">
   <div class="sticky top-0 h-[100svh] min-h-[640px] overflow-hidden bg-ink">
     <Picture
       src={poster}
@@ -55,15 +71,17 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
       sizes="100vw"
       priority
       class="absolute inset-0"
-      imgClass={`h-full w-full object-cover ${scrub ? 'object-[50%_42%] md:translate-x-[10%] md:[mask-image:linear-gradient(90deg,transparent_0%,black_26%,black_76%,transparent_92%)] max-md:object-contain max-md:object-top max-md:origin-top max-md:scale-[1.75] max-md:translate-y-[7svh]' : 'object-[60%_50%] opacity-50'}`}
+      imgClass={`h-full w-full object-cover ${moving ? 'object-[50%_42%] md:translate-x-[10%] md:[mask-image:linear-gradient(90deg,transparent_0%,black_26%,black_76%,transparent_92%)] max-md:object-contain max-md:object-top max-md:origin-top max-md:scale-[1.75] max-md:translate-y-[7svh]' : 'object-[60%_50%] opacity-50'}`}
     />
     <canvas data-hero-canvas class="absolute inset-0 h-full w-full opacity-0 transition-opacity duration-700" aria-hidden="true"></canvas>
+    {/* the film itself is never laid out: its pictures are drawn into the canvas, which places and feathers them */}
+    {mode === 'video' && <video data-hero-video muted playsinline preload="none" disablepictureinpicture disableremoteplayback tabindex={-1} aria-hidden="true" class="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0" />}
 
     <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(11,11,12,0.9)_0%,rgba(11,11,12,0.55)_26%,transparent_46%)] max-md:bg-[linear-gradient(0deg,rgba(11,11,12,0.98)_34%,rgba(11,11,12,0.2)_60%,rgba(11,11,12,0.25)_100%)]"></div>
     <div class="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-ink to-transparent"></div>
 
     <div class="wrap relative flex h-full flex-col justify-end pb-8 pt-24 md:justify-center md:pb-28">
-      <div data-step data-in="0" data-out="0.2" class="max-w-[38.75rem]">
+      <div {...firstScreen} class="max-w-[38.75rem]">
         <p class="eyebrow hud-in flex items-center gap-3"><span class="inline-block h-px w-8 bg-signal"></span>High performance driveline · Built in Poland</p>
         <h1 class="display hud-in mt-5 text-[clamp(2.5rem,6vw,5.4rem)]" style="animation-delay:.06s">
           Driveshafts built for <span class="whitespace-nowrap text-signal [font-stretch:125%] font-extrabold">1000HP+</span>
@@ -79,14 +97,14 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
     </div>
 
     {
-      scrub && (
+      moving && (
         <div class="wrap pointer-events-none absolute inset-0 flex flex-col justify-end pb-28 md:pb-36">
-          <div data-step data-in="0.42" data-out="0.7" class="absolute bottom-28 max-w-[26.25rem] border-l border-signal pl-6 opacity-0 [text-shadow:0_2px_24px_rgba(0,0,0,0.85)] md:bottom-36">
+          <div data-step data-in="0.42" data-out="0.7" class:list={[caption, 'max-w-[26.25rem] border-l border-signal pl-6 opacity-0 [text-shadow:0_2px_24px_rgba(0,0,0,0.85)]']}>
             <p class="eyebrow text-signal">02 · The driveline</p>
             <p class="display-md mt-3 text-[clamp(1.7rem,2.8vw,2.6rem)]">What carries the power.</p>
             <p class="mt-3 text-mute">Two-piece, upgraded carrier bearing, rated for 1000HP+. The part that decides whether the power reaches the road.</p>
           </div>
-          <div data-step data-in="0.8" data-out="1.01" class="absolute bottom-28 max-w-[26.25rem] border-l border-signal pl-6 opacity-0 [text-shadow:0_2px_24px_rgba(0,0,0,0.85)] md:bottom-36">
+          <div data-step data-in="0.8" data-out={scrub ? '1.01' : '1.2'} class:list={[caption, 'max-w-[26.25rem] border-l border-signal pl-6 opacity-0 [text-shadow:0_2px_24px_rgba(0,0,0,0.85)]']}>
             <p class="eyebrow text-signal">03 · The shaft</p>
             <p class="display-md mt-3 text-[clamp(1.7rem,2.8vw,2.6rem)]">Balanced before it ships.</p>
             <p class="mt-3 text-mute">Built to your car and dynamically balanced as a complete assembly.</p>
@@ -108,25 +126,43 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
             ))
           }
           {
-            scrub && (
-              <div class="ml-auto hidden h-full min-w-[20rem] flex-col justify-center gap-2 border-l border-white/10 px-6 lg:flex">
-                <div class="flex justify-between">
-                  {chapters.map((c, i) => (
-                    <span class="mono text-[0.68rem] text-dim transition-colors" data-chapter={i}>
-                      0{i + 1} {c}
-                    </span>
-                  ))}
+            moving && (
+              <div class="ml-auto flex h-full">
+                <div class="hidden h-full min-w-[20rem] flex-col justify-center gap-2 border-l border-white/10 px-6 lg:flex">
+                  <div class="flex justify-between">
+                    {chapters.map((c, i) => (
+                      <span class="mono text-[0.68rem] text-dim transition-colors" data-chapter={i}>
+                        0{i + 1} {c}
+                      </span>
+                    ))}
+                  </div>
+                  <span class="relative block h-px w-full bg-white/15">
+                    <span class="absolute inset-0 origin-left bg-signal" style="transform: scaleX(var(--p))" />
+                  </span>
                 </div>
-                <span class="relative block h-px w-full bg-white/15">
-                  <span class="absolute inset-0 origin-left bg-signal" style="transform: scaleX(var(--p))" />
-                </span>
+                {mode === 'video' && (
+                  <button type="button" data-hero-toggle hidden aria-label="Pause the film" class="pointer-events-auto grid h-full w-[4.25rem] shrink-0 place-items-center border-l border-white/10 text-mute transition-colors hover:bg-white/5 hover:text-bone">
+                    <span data-icon="pause"><Icon name="pause" size={18} /></span>
+                    <span data-icon="play" hidden><Icon name="play" size={18} /></span>
+                    <span data-icon="replay" hidden><Icon name="arrows-clockwise" size={18} /></span>
+                  </button>
+                )}
               </div>
             )
           }
         </div>
       </div>
     </div>
-    {scrub && <span aria-hidden="true" class="absolute inset-x-0 bottom-0 block h-[2px] origin-left bg-signal md:hidden" style="transform: scaleX(var(--p))"></span>}
+    {moving && <span aria-hidden="true" class="absolute inset-x-0 bottom-0 block h-[2px] origin-left bg-signal md:hidden" style="transform: scaleX(var(--p))"></span>}
+    {
+      mode === 'video' && (
+        <button type="button" data-hero-toggle hidden aria-label="Pause the film" class="glass absolute right-3 top-[4.75rem] grid h-11 w-11 place-items-center rounded-[2px] text-mute md:hidden">
+          <span data-icon="pause"><Icon name="pause" size={18} /></span>
+          <span data-icon="play" hidden><Icon name="play" size={18} /></span>
+          <span data-icon="replay" hidden><Icon name="arrows-clockwise" size={18} /></span>
+        </button>
+      )
+    }
   </div>
 </section>
 <div data-header-sentinel class="h-px"></div>
@@ -144,25 +180,30 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
 
 <script>
   type FrameSet = { count: number; width: number; height: number; step?: number };
+  type FilmFile = { h264: string; av1?: string; width: number; height: number; bitrate?: number };
+  type Film = { fps: number; frames: number; desktop: FilmFile; mobile: FilmFile };
+  /** What the canvas draws: a still of the sequence (id = its index) or the film's current picture (id = -1). */
+  type Source = { el: CanvasImageSource; w: number; h: number; id: number };
   const root = document.querySelector<HTMLElement>('[data-hero]');
 
   async function init() {
-    if (!root || root.dataset.scrub !== 'true') return;
+    const mode = root?.dataset.mode;
+    if (!root || (mode !== 'scroll' && mode !== 'video')) return;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-    if (reduce || saveData) return;
+    // a scrubbed film is motion and data by nature; a played one waits for the visitor to press play instead
+    if (mode === 'scroll' && (reduce || saveData)) return;
 
-    const manifest = JSON.parse(root.dataset.manifest!) as { desktop: FrameSet; mobile: FrameSet };
+    const manifest = JSON.parse(root.dataset.manifest!) as { desktop: FrameSet; mobile: FrameSet; video?: Film };
     const mobile = matchMedia('(max-width: 767px)').matches;
-    const set = mobile ? manifest.mobile : manifest.desktop;
-    const dir = `${root.dataset.base}/hero/${mobile ? 'mobile' : 'desktop'}`;
     const canvas = root.querySelector<HTMLCanvasElement>('[data-hero-canvas]')!;
     const ctx = canvas.getContext('2d', { alpha: false })!;
     const steps = [...root.querySelectorAll<HTMLElement>('[data-step]')];
     const marks = [...root.querySelectorAll<HTMLElement>('[data-chapter]')];
-    const frames: (HTMLImageElement | undefined)[] = new Array(set.count);
-    let current = -1;
-    let wanted = 0;
+    let source: () => Source | undefined = () => undefined;
+    /** width of the pictures being drawn: the canvas never holds more pixels than the film has */
+    let filmWidth = 1600;
+    let drawn = -2;
     let prog = 0;
     // desktop edge feathering is static per viewport size: painted once into this layer, then stamped per frame
     const overlay = document.createElement('canvas');
@@ -175,30 +216,25 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
       return t * t * (3 - 2 * t);
     };
     const fit = () => {
-      // never draw at more pixels than the film itself has (frames are 1600 / 900 px wide): sharper is impossible, slower is not
-      const native = mobile ? set.width * 1.75 : set.width * 1.15;
+      // never draw at more pixels than the film itself has: sharper is impossible, slower is not
+      const native = mobile ? filmWidth * 1.75 : filmWidth * 1.15;
       const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, native / Math.max(1, canvas.clientWidth)));
       canvas.width = Math.round(canvas.clientWidth * dpr);
       canvas.height = Math.round(canvas.clientHeight * dpr);
       overlayKey = '';
-      current = -1;
+      drawn = -2;
       rs = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
       draw();
     };
-    const nearest = (i: number) => {
-      for (let d = 0; d < set.count; d++) {
-        if (frames[i - d]) return frames[i - d];
-        if (frames[i + d]) return frames[i + d];
-      }
-    };
     function draw() {
-      const img = nearest(wanted);
-      if (!img || (wanted === current && !mobile)) return;
-      current = wanted;
+      const src = source();
+      if (!src || (src.id >= 0 && src.id === drawn && !mobile)) return;
+      drawn = src.id;
+      const img = src.el;
       const cw = canvas.width;
       const ch = canvas.height;
-      const iw = img.naturalWidth;
-      const ih = img.naturalHeight;
+      const iw = src.w;
+      const ih = src.h;
       ctx.fillStyle = '#0b0b0c';
       ctx.fillRect(0, 0, cw, ch);
       // feather a frame edge into the page black, so the film never shows a hard cut
@@ -211,11 +247,11 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
         ctx.fillRect(rx, ry, rw, rh);
       };
       if (mobile) {
-        // phone: fit to width x1.75 above the headline, then glide to the centre once the headline has faded
+        // phone: fit to width x1.75 above the headline; a scrubbed film glides to the centre once the headline has faded
         const s = (cw / iw) * 1.75;
         const w = iw * s;
         const h = ih * s;
-        const k = smooth(0.08, 0.24, prog);
+        const k = mode === 'scroll' ? smooth(0.08, 0.24, prog) : 0;
         const y = ch * 0.07 + ((ch - h) * 0.45 - ch * 0.07) * k;
         ctx.drawImage(img, (cw - w) / 2, y, w, h);
         const fv = h * 0.22;
@@ -268,6 +304,145 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
       }
       ctx.drawImage(overlay, 0, 0);
     }
+
+    /** Progress of the film, 0..1: the picture, the progress line, the chapter marks and the captions follow it. */
+    const apply = (p: number) => {
+      prog = p;
+      root.style.setProperty('--p', p.toFixed(4));
+      draw();
+      marks.forEach((m, i) => m.classList.toggle('!text-bone', p >= [0, 0.42, 0.8][i]!));
+      for (const el of steps) {
+        const a = Number(el.dataset.in);
+        const b = Number(el.dataset.out);
+        const o = a === 0 ? 1 - smooth(b - 0.08, b, p) : smooth(a, a + 0.06, p) * (1 - smooth(b - 0.06, b, p));
+        el.style.opacity = String(o);
+        el.style.transform = `translateY(${(1 - o) * 18}px)`;
+        el.style.pointerEvents = o > 0.5 ? '' : 'none';
+      }
+    };
+
+    if (mode === 'video') {
+      // ---------------------------------------------------------------- the film plays by itself, once
+      const film = manifest.video!;
+      const file = mobile ? film.mobile : film.desktop;
+      filmWidth = file.width;
+      const video = root.querySelector<HTMLVideoElement>('[data-hero-video]')!;
+      const toggles = [...root.querySelectorAll<HTMLButtonElement>('[data-hero-toggle]')];
+      // AV1 is about a third smaller, but only worth it where the device decodes it in hardware
+      let name = file.h264;
+      if (file.av1 && navigator.mediaCapabilities?.decodingInfo) {
+        try {
+          const info = await navigator.mediaCapabilities.decodingInfo({
+            type: 'file',
+            video: { contentType: 'video/mp4; codecs="av01.0.08M.08"', width: file.width, height: file.height, bitrate: file.bitrate ?? 3_000_000, framerate: film.fps },
+          });
+          if (info.supported && info.smooth && info.powerEfficient) name = file.av1;
+        } catch {
+          // the H.264 file plays everywhere
+        }
+      }
+      source = () => (video.readyState >= 2 && video.videoWidth ? { el: video, w: video.videoWidth, h: video.videoHeight, id: -1 } : undefined);
+
+      type State = 'paused' | 'playing' | 'ended';
+      let state: State = 'paused';
+      let byVisitor = false; // paused with the button: nothing restarts the film behind the visitor's back
+      let onScreen = true;
+      const show = (s: State) => {
+        state = s;
+        const icon = s === 'playing' ? 'pause' : s === 'ended' ? 'replay' : 'play';
+        for (const b of toggles) {
+          b.hidden = false;
+          b.setAttribute('aria-label', s === 'playing' ? 'Pause the film' : s === 'ended' ? 'Replay the film' : 'Play the film');
+          for (const i of b.querySelectorAll<HTMLElement>('[data-icon]')) i.hidden = i.dataset.icon !== icon;
+        }
+      };
+      const picture = () => apply(video.duration ? Math.min(1, video.currentTime / video.duration) : 0);
+      // draw every new picture of the film: on the decoder's own callback where there is one, else once per frame
+      const precise = 'requestVideoFrameCallback' in video;
+      let raf = 0;
+      const each = () => {
+        picture();
+        if (precise) video.requestVideoFrameCallback(each);
+        else if (!video.paused && !video.ended) raf = requestAnimationFrame(each);
+      };
+      let loaded = false;
+      const play = () => {
+        if (!loaded) {
+          // nothing of the film is fetched before this: the page has loaded and the visitor is about to see it
+          loaded = true;
+          video.src = `${root.dataset.base}/hero/${name}`;
+          video.load();
+        }
+        return video.play().catch(() => show('paused'));
+      };
+      video.addEventListener('loadeddata', () => {
+        canvas.classList.remove('opacity-0');
+        fit();
+      });
+      video.addEventListener('play', () => {
+        show('playing');
+        if (!precise) {
+          cancelAnimationFrame(raf);
+          raf = requestAnimationFrame(each);
+        }
+      });
+      video.addEventListener('pause', () => {
+        if (!video.ended) show('paused');
+      });
+      video.addEventListener('ended', () => {
+        apply(1);
+        show('ended');
+      });
+      video.addEventListener('seeked', picture);
+      video.addEventListener('error', () => {
+        // the poster stays: the first screen works without the film
+        canvas.classList.add('opacity-0');
+        for (const b of toggles) b.hidden = true;
+      });
+      if (precise) video.requestVideoFrameCallback(each);
+      for (const b of toggles)
+        b.addEventListener('click', () => {
+          if (state === 'playing') {
+            byVisitor = true;
+            video.pause();
+            return;
+          }
+          byVisitor = false;
+          if (state === 'ended') video.currentTime = 0;
+          void play();
+        });
+      show('paused');
+      apply(0);
+      new ResizeObserver(fit).observe(canvas);
+      if (reduce || saveData) return; // the play button is there: the film starts only if the visitor asks for it
+      // the film waits while the hero is off screen or the tab is in the background, and never restarts once it ended
+      const resume = () => {
+        if (onScreen && !document.hidden && state !== 'ended' && !byVisitor) void play();
+        else if (state === 'playing' && (!onScreen || document.hidden)) video.pause();
+      };
+      new IntersectionObserver(
+        ([e]) => {
+          onScreen = !!e && e.isIntersecting && e.intersectionRatio >= 0.35;
+          resume();
+        },
+        { threshold: [0, 0.35, 0.7] },
+      ).observe(root);
+      document.addEventListener('visibilitychange', resume);
+      return;
+    }
+
+    // ---------------------------------------------------------------- the film is scrubbed by scrolling
+    const set = mobile ? manifest.mobile : manifest.desktop;
+    filmWidth = set.width;
+    const dir = `${root.dataset.base}/hero/${mobile ? 'mobile' : 'desktop'}`;
+    const frames: (HTMLImageElement | undefined)[] = new Array(set.count);
+    let wanted = 0;
+    source = () => {
+      for (let d = 0; d < set.count; d++) {
+        const img = frames[wanted - d] ?? frames[wanted + d];
+        if (img) return { el: img, w: img.naturalWidth, h: img.naturalHeight, id: wanted };
+      }
+    };
     const load = (i: number) =>
       new Promise<void>((resolve) => {
         const img = new Image();
@@ -292,26 +467,18 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
       const worker = async () => {
         while (cursor < order.length) await load(order[cursor++]!);
       };
-      void Promise.all([worker(), worker(), worker()]).then(draw);
+      void Promise.all([worker(), worker(), worker()]).then(() => {
+        drawn = -2;
+        draw();
+      });
     };
     // nothing beyond the first frame is fetched until the visitor shows intent to scroll
     for (const ev of ['pointerdown', 'touchstart', 'keydown', 'wheel'] as const) addEventListener(ev, preload, { once: true, passive: true });
 
     // scroll progress through the pinned section, eased toward the target on rAF (no animation library)
-    const apply = (p: number) => {
-      prog = p;
-      root.style.setProperty('--p', p.toFixed(4));
+    const scrubTo = (p: number) => {
       wanted = Math.min(set.count - 1, Math.round(p * (set.count - 1)));
-      draw();
-      marks.forEach((m, i) => m.classList.toggle('!text-bone', p >= [0, 0.42, 0.8][i]!));
-      for (const el of steps) {
-        const a = Number(el.dataset.in);
-        const b = Number(el.dataset.out);
-        const o = a === 0 ? 1 - smooth(b - 0.08, b, p) : smooth(a, a + 0.06, p) * (1 - smooth(b - 0.06, b, p));
-        el.style.opacity = String(o);
-        el.style.transform = `translateY(${(1 - o) * 18}px)`;
-        el.style.pointerEvents = o > 0.5 ? '' : 'none';
-      }
+      apply(p);
     };
     const progress = () => {
       const total = root.offsetHeight - innerHeight;
@@ -324,7 +491,7 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
       cur += (target - cur) * 0.28;
       if (Math.abs(target - cur) < 0.0004) cur = target;
       if (target > 0) preload();
-    apply(cur);
+      scrubTo(cur);
       raf = cur === target ? 0 : requestAnimationFrame(tick);
     };
     addEventListener(
@@ -336,7 +503,7 @@ const chapters = ['The car', 'The driveline', 'The shaft'];
       },
       { passive: true },
     );
-    apply(cur);
+    scrubTo(cur);
     new ResizeObserver(fit).observe(canvas);
   }
 

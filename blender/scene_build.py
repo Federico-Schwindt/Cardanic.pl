@@ -842,7 +842,9 @@ KEYS = [
     (40,  (0.00, -6.55, 0.58), (0.00, 0.00, 0.56), 55, 16.0, (0, -2.3, 0.6)),
     (100, (-4.70, -5.10, 0.46), (0.00, -0.35, 0.47), 60, 16.0, (-0.9, -1.6, 0.5)),
     (140, (-3.05, yl + 0.06, 0.34), (0.00, yl + 0.06, 0.32), 35, 11.0, (0, yl, 0.3)),
-    (180, (-1.08, yl - 0.08, 0.33), (0.00, yl + 0.22, 0.29), 56, 5.6, (0, yl + 0.13, 0.3)),
+    # closing shot: carrier, centre joint, arrow and label all sit in the middle 54% of the frame, the part that
+    # stays clear of the headline on a desktop and inside the crop on a phone
+    (180, (-1.08, yl - 0.102, 0.33), (0.00, yl + 0.198, 0.29), 44, 5.6, (0, yl + 0.13, 0.3)),
 ]
 for f, loc, tgt, lens, fstop, fpt in KEYS:
     cam.location = side(loc)

@@ -14,8 +14,10 @@
    each batch it reads the free video memory: with 3.5 GB free the batch goes to the RX 7600 (about 35 s a frame,
    under 2 hours in all), otherwise to the CPU at low priority (about 160 s a frame). A game or another 3D app that
    takes the video memory mid-render only costs time, not the render.
-7. `node tools/encode-hero.mjs blender/renders/full` writes the web frame sequences (1920 px desktop, 1080 px phone)
-   and the poster into `site/public/hero/`.
+7. `node tools/encode-hero.mjs blender/renders/full` (needs ffmpeg) writes the film the home hero plays, as H.264
+   and AV1 in 1080p and 720p, and the poster, into `site/public/hero/`. The hero plays it by itself once and holds
+   on the last picture (`HERO_MODE = 'video'` in `site/src/components/home/Hero.astro`). For the older hero that is
+   scrubbed by scrolling, add `--sequence` (it also writes the 180 stills) and set `HERO_MODE = 'scroll'`.
 
 How the scene is laid out (all in `scene_build.py`, constants at the top):
 - The car points to -Y and the camera travels down its left side, so the side view reads like the configurator and
@@ -25,8 +27,8 @@ How the scene is laid out (all in `scene_build.py`, constants at the top):
   (`DRIVELINE_UP`), the front section drops 2 degrees to the centre joint (`Z_CENTER_JOINT`) and the rear section runs
   on to the diff. A lattice that stands still moves the turning shaft onto that line.
 
-Frame by frame, never straight to video: a scroll-scrubbed hero needs every frame as a still (a video only seeks
-cleanly to its keyframes), a crashed render resumes with `--skip-existing`, and one frame can be redone alone.
+Blender always renders stills, never straight to a video file: a crashed render resumes where it stopped, one frame
+can be redone alone, and the film (or the stills of the scrubbed hero) is encoded from them in seconds.
 
 Working in an open Blender window: `D:/Blender/blender.exe blender/cardanic_hero.blend -P tools/blender-live/live_bridge.py`,
 then `python tools/blender-live/live_send.py <commands.py>` runs Python in that window (used because SketchUp's MCP

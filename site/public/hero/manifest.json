@@ -1,1 +1,1 @@
-{"desktop":{"count":180,"width":1600,"height":900},"mobile":{"count":90,"width":900,"height":506,"step":2}}
+{"desktop":{"count":0,"width":1920,"height":1080},"mobile":{"count":0,"width":1080,"height":608,"step":2},"video":{"fps":24,"frames":180,"desktop":{"h264":"film-1080.mp4","av1":"film-1080-av1.mp4","width":1920,"height":1080,"bitrate":3218851},"mobile":{"h264":"film-720.mp4","av1":"film-720-av1.mp4","width":1280,"height":720,"bitrate":1835403}}}

@@ -6,6 +6,9 @@ The scene needs about 3.5 GB of video memory. A game or another 3D app can take 
 crashes), so the frames are rendered in batches: before each batch the free video memory is read and the batch goes to
 the card (about 35 s a frame) or to the CPU at low priority (about 160 s a frame, nothing else on the PC slows down).
 Frames already on disk are kept, a frame cut short by a crash is rendered again.
+
+To keep the graphics card free (for a game, say), create an empty file named  cpu-only  next to the frames folder
+(blender/renders/cpu-only): every batch then goes to the CPU. Delete the file and the next batch may use the card again.
 """
 import os
 import subprocess
@@ -19,6 +22,7 @@ FRAMES = range(1, 181)
 CARD_GB = float(os.environ.get('CARD_GB', 8.0))       # dedicated memory of the card
 NEED_GB = float(os.environ.get('NEED_GB', 3.5))       # free memory the scene needs to render on it
 WHOLE = 50_000
+CPU_ONLY = os.path.join(os.path.dirname(OUT), 'cpu-only')
 
 
 def missing():
@@ -54,13 +58,14 @@ while True:
     if not todo:
         break
     free = free_video_gb()
-    on_card = free is not None and free >= NEED_GB and card_crashes < 2
+    forced = os.path.exists(CPU_ONLY)
+    on_card = not forced and free is not None and free >= NEED_GB and card_crashes < 2
     before = len(todo)
     t = time.time()
     code = batch(cpu=not on_card, count=24 if on_card else 2)
     made = before - len(missing())
     print('%s  %s  free video %s GB  +%d frames in %.0f s  (%d of %d done, exit %d)' % (
-        time.strftime('%H:%M:%S'), 'card' if on_card else 'cpu ', '?' if free is None else '%.1f' % free, made, time.time() - t,
+        time.strftime('%H:%M:%S'), 'card' if on_card else 'cpu (asked)' if forced else 'cpu ', '?' if free is None else '%.1f' % free, made, time.time() - t,
         len(FRAMES) - len(missing()), len(FRAMES), code), flush=True)
     if on_card:
         # two crashes in a row on the card: the next batch goes to the CPU, then the card gets another chance
