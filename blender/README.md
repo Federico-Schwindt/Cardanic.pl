@@ -1,12 +1,34 @@
 # Hero animation (Blender 5.3, Cycles HIP on RX 7600)
 
-1. Download "BMW M3 Competition G80" by SLB (Sketchfab, CC-BY-4.0) as glTF into `blender/assets/g80/` (git-ignored).
-2. `blender -b --factory-startup -P blender/scene_build.py` builds `cardanic_hero.blend` (studio, Black Sapphire paint, two-piece driveshaft with Cardanic PU support + label, x-ray reveal, camera path, 180 frames).
-3. Test: `blender -b blender/cardanic_hero.blend -P blender/render.py -- --frames 1,70,150,180 --out blender/renders/test --samples 24 --pct 50`
-4. Full: `blender -b blender/cardanic_hero.blend -P blender/render.py -- --all --out blender/renders/full --samples 48 --skip-existing`
-5. `node tools/encode-hero.mjs` writes the web frame sequences + poster into `site/public/hero/`.
+1. Download "BMW M3 Competition G80" by SLB (Sketchfab, CC-BY-4.0) as glTF into `blender/assets/g80/` (git-ignored),
+   and the drivetrain models named at the top of `scene_build.py` into `blender/assets/parts/`.
+2. `node tools/export-hero-shaft.mjs` (site dev server running) writes `blender/assets/shaft/hero_shaft.glb`: the shaft
+   the configurator shows on `/custom` for the G80 build, so the hero and the configurator show the same part (CAD
+   joints, welds, balance plates, label). Edit `HERO_BUILD` in that script to change the build.
+3. `python tools/make-plate.py` writes the CARDANIC number plate (`blender/assets/tex/plate.png`).
+4. `blender -b --factory-startup -P blender/scene_build.py` builds `cardanic_hero.blend`: studio, Black Sapphire paint,
+   roundel and number plate on the nose, the shaft bolted to companion flanges on the gearbox output and the diff
+   pinion, x-ray reveal, camera path, 180 frames in full HD.
+5. Test: `blender -b blender/cardanic_hero.blend -P blender/render.py -- --frames 1,60,125,150,180 --out blender/renders/test --samples 48 --pct 60`
+6. Full: `blender -b blender/cardanic_hero.blend -P blender/render.py -- --all --out blender/renders/full --skip-existing`
+   (about 2 hours on the RX 7600; it needs about 4 GB of free video memory, so close games and other 3D apps).
+7. `node tools/encode-hero.mjs blender/renders/full` writes the web frame sequences (1920 px desktop, 1080 px phone)
+   and the poster into `site/public/hero/`.
 
-Label texture: `blender/assets/tex/label.png` (generated, Bahnschrift).
+How the scene is laid out (all in `scene_build.py`, constants at the top):
+- The car points to -Y and the camera travels down its left side, so the side view reads like the configurator and
+  its drawings: front on the left, rear on the right. `SIDE = -1` mirrors camera and lights.
+- The engine sits as in the car: radiator at the nose, flywheel end on the gearbox bell housing.
+- A two-piece shaft is a broken line, not a straight one: the gearbox output is above the diff pinion
+  (`DRIVELINE_UP`), the front section drops 2 degrees to the centre joint (`Z_CENTER_JOINT`) and the rear section runs
+  on to the diff. A lattice that stands still moves the turning shaft onto that line.
+
+Frame by frame, never straight to video: a scroll-scrubbed hero needs every frame as a still (a video only seeks
+cleanly to its keyframes), a crashed render resumes with `--skip-existing`, and one frame can be redone alone.
+
+Working in an open Blender window: `D:/Blender/blender.exe blender/cardanic_hero.blend -P tools/blender-live/live_bridge.py`,
+then `python tools/blender-live/live_send.py <commands.py>` runs Python in that window (used because SketchUp's MCP
+plugin and Blender's MCP add-on listen on the same port, 9876). `scene_build.py` also runs inside the open window.
 
 # Configurator parts (real driveshaft hardware for /custom)
 

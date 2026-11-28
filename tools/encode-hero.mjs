@@ -1,6 +1,6 @@
 // Encode the Blender hero frames for the scroll scrub.
 // node tools/encode-hero.mjs [blender/renders/full]
-// -> site/public/hero/desktop/f_####.webp (1600 w, every frame), site/public/hero/mobile/f_####.webp (900 w, every 2nd frame),
+// -> site/public/hero/desktop/f_####.webp (1920 w, every frame), site/public/hero/mobile/f_####.webp (1080 w, every 2nd frame),
 //    site/public/img/hero/poster-{900,1600}.{avif,webp}, site/public/hero/manifest.json, images.json entry "hero/poster".
 import sharp from 'sharp';
 import { mkdir, readdir, readFile, rm, writeFile, stat } from 'node:fs/promises';
@@ -17,6 +17,9 @@ await rm(outM, { recursive: true, force: true });
 await mkdir(outD, { recursive: true });
 await mkdir(outM, { recursive: true });
 
+// full HD frames at a quality where the weld ripples, the label text and the paint flake survive the compression
+const DESKTOP_W = 1920;
+const MOBILE_W = 1080;
 let bytesD = 0;
 let bytesM = 0;
 let nM = 0;
@@ -26,11 +29,11 @@ async function worker() {
     const [i, f] = queue.shift();
     const file = path.join(src, f);
     const d = path.join(outD, `f_${String(i + 1).padStart(4, '0')}.webp`);
-    await sharp(file).resize({ width: 1600 }).webp({ quality: 62, effort: 5 }).toFile(d);
+    await sharp(file).resize({ width: DESKTOP_W, withoutEnlargement: true }).webp({ quality: 80, effort: 5, smartSubsample: true }).toFile(d);
     bytesD += (await stat(d)).size;
     if (i % 2 === 0) {
       const m = path.join(outM, `f_${String(i / 2 + 1).padStart(4, '0')}.webp`);
-      await sharp(file).resize({ width: 900 }).webp({ quality: 58, effort: 5 }).toFile(m);
+      await sharp(file).resize({ width: MOBILE_W, withoutEnlargement: true }).webp({ quality: 74, effort: 5, smartSubsample: true }).toFile(m);
       bytesM += (await stat(m)).size;
       nM++;
     }
@@ -43,7 +46,7 @@ const posterDir = path.join(root, 'site/public/img/hero');
 await mkdir(posterDir, { recursive: true });
 const first = path.join(src, frames[0]);
 for (const w of [900, 1600]) {
-  await sharp(first).resize({ width: w }).avif({ quality: 50, effort: 6 }).toFile(path.join(posterDir, `poster-${w}.avif`));
+  await sharp(first).resize({ width: w }).avif({ quality: 58, effort: 6 }).toFile(path.join(posterDir, `poster-${w}.avif`));
   await sharp(first).resize({ width: w }).webp({ quality: 70 }).toFile(path.join(posterDir, `poster-${w}.webp`));
 }
 const meta = await sharp(first).metadata();
@@ -53,8 +56,8 @@ idx['hero/poster'] = { ratio: Math.round((meta.height / meta.width) * 1000) / 10
 await writeFile(idxPath, JSON.stringify(idx, null, 1));
 
 const manifest = {
-  desktop: { count: frames.length, width: 1600, height: Math.round((1600 * meta.height) / meta.width) },
-  mobile: { count: nM, width: 900, height: Math.round((900 * meta.height) / meta.width), step: 2 },
+  desktop: { count: frames.length, width: Math.min(DESKTOP_W, meta.width), height: Math.round((Math.min(DESKTOP_W, meta.width) * meta.height) / meta.width) },
+  mobile: { count: nM, width: MOBILE_W, height: Math.round((MOBILE_W * meta.height) / meta.width), step: 2 },
 };
 await writeFile(path.join(root, 'site/public/hero/manifest.json'), JSON.stringify(manifest));
 console.log(`frames ${frames.length}: desktop ${(bytesD / 1e6).toFixed(1)} MB, mobile ${nM} frames ${(bytesM / 1e6).toFixed(1)} MB`);

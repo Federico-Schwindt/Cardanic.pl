@@ -3280,6 +3280,29 @@ async function buildShaftScene(canvas: HTMLCanvasElement, opts: SceneOptions, hq
       },
       focus,
       fitAll: () => focus('all'),
+      /**
+       * The assembly on screen as a binary glTF (base64) with its stations: the hero render in Blender uses the
+       * configurator's own shaft (tools/export-hero-shaft.mjs). Materials are named after their key in M; the parts
+       * that turn are under "shaft", the carriers under "stand".
+       */
+      async exportGlb() {
+        const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+        for (const [k, v] of Object.entries(M)) if ((v as THREE.Material | null)?.isMaterial) (v as THREE.Material).name = k;
+        twins.forEach((t, src) => (t.name = src.name));
+        shaft.name = 'shaft';
+        stand.name = 'stand';
+        const rx = shaft.rotation.x;
+        shaft.rotation.x = 0;
+        shaft.updateMatrixWorld(true);
+        const buf = (await new GLTFExporter().parseAsync([shaft, stand], { binary: true, onlyVisible: true })) as ArrayBuffer;
+        shaft.rotation.x = rx;
+        const glb = await new Promise<string>((resolve) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(String(fr.result).split(',')[1]);
+          fr.readAsDataURL(new Blob([buf]));
+        });
+        return { glb, layout: cur && { ...cloneLayout(cur), ranges: partRanges(cur), labelX: label.position.x, decalPhase: DECAL_PHASE } };
+      },
       /** Spin test at a shaft speed in rpm (0 stops), and its state for self-tests. */
       spin: (rpm: number) => api.setRpm(rpm),
       spinState: () => ({ rpmGoal, rpmNow, theta, omega, trail, floorNow, floorRest, floorSpin, spanX, spanCritical, bow: rotorFrame.bow.value.map((v) => v.z) }),

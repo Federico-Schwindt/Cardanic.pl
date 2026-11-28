@@ -5,7 +5,12 @@ Run:  blender -b --factory-startup -P blender/scene_build.py      ->  blender/ca
 Mechanics: propshaft spins about its own axis (carrier bracket fixed), wheels roll at propshaft speed / final drive,
 the floor texture scrolls at wheel surface speed so the car reads as driving. All motion is linear per frame.
 Assets (git-ignored, see README): G80 by SLB, 2JZ-GTE by autoNgraphic, TH400 by Jorma Rysky, Jaguar differential by
-peel-3d (all CC-BY-4.0); studio HDRI Poly Haven (CC0); driveshaft from Federico's UDS parametric pipeline.
+peel-3d (all CC-BY-4.0); studio HDRI Poly Haven (CC0). The driveshaft is the configurator's own model, exported by
+tools/export-hero-shaft.mjs (same CAD parts, welds, balance plates and label as on /custom).
+
+Layout: the car points to -Y. The camera travels down its left side (+X), so the side view reads like the
+configurator and its drawings: front of the car on the left, rear on the right.
+It also runs inside an open Blender window (tools/blender-live): the scene is rebuilt in place.
 """
 import json
 import math
@@ -16,16 +21,35 @@ from mathutils import Matrix, Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 A = lambda *p: os.path.join(HERE, 'assets', *p)
 OUT = os.path.join(HERE, 'cardanic_hero.blend')
-UDS = os.path.join(HERE, 'uds', 'out', 'CARDANIC-G80')
 SCALE = 4.794 / 75.0
 F0, F1 = 1, 180
 FINAL_DRIVE = 3.15
-SHAFT_SPIN_END = math.radians(220 + 360 * 4)      # label faces the camera on the last frame
+SHAFT_SPIN_END = math.radians(360 * 5 + 14)       # label faces the camera on the last frame
 FRONT_AXLE, REAR_AXLE, WHEEL_Z = -1.534, 1.317, 0.339
-Y_OUT, Y_DIFF = -0.42, 1.14                       # transfer-case output flange, diff input flange
-Z_OUT, Z_DIFF = 0.29, 0.31
+# The shaft runs between the faces of two companion flanges: one on the gearbox output shaft, one on the diff pinion.
+# A two-piece shaft is never one straight line: the gearbox output sits higher than the diff pinion, the front
+# section drops toward the centre bearing and the rear section runs on to the diff at its own angle. The joints
+# take the angles (about 2 degrees at the gearbox, 2.6 at the centre joint): see "inclination" below.
+DRIVELINE_UP = 0.026                              # engine and gearbox raised by this, so the output is above the pinion
+Y_OUT, Y_DIFF = -0.400, 1.088
+Z_OUT, Z_DIFF = 0.309 + DRIVELINE_UP, 0.314
+Z_CENTER_JOINT = Z_OUT - 0.028                    # height of the centre joint: the front section drops 2 degrees
+GEARBOX_AT, DIFF_AT = (-0.44, 0.31), (1.315, 0.315)   # (y, z) the gearbox and the diff models are placed by
+GEARBOX_TAIL_Y, DIFF_NOSE_Y = -0.492, 1.140           # end of the gearbox tail housing, front of the diff nose
+SIDE = 1.0                                        # +1: camera and lights on the car's left (+X); -1 mirrors them
 
-bpy.ops.wm.read_factory_settings(use_empty=True)
+if bpy.app.background:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+else:
+    # in an open window nothing is reloaded (the window, the preferences and the add-ons stay): the data is emptied
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    for c in list(bpy.data.collections):
+        bpy.data.collections.remove(c)
+    for blocks in (bpy.data.meshes, bpy.data.lattices, bpy.data.materials, bpy.data.node_groups, bpy.data.images, bpy.data.lights,
+                   bpy.data.cameras, bpy.data.worlds, bpy.data.actions, bpy.data.textures, bpy.data.curves):
+        for b in list(blocks):
+            blocks.remove(b)
 scene = bpy.context.scene
 scene.frame_start, scene.frame_end = F0, F1
 scene.render.fps = 24
@@ -139,25 +163,103 @@ set_bsdf('Material.003', **{'Base Color': (0.32, 0.32, 0.31), 'Metallic': 1.0, '
 set_bsdf('Material.009', **{'Base Color': (0.55, 0.02, 0.02), 'Metallic': 0.0, 'Roughness': 0.32, 'Coat Weight': 1.0})
 set_bsdf('Material.002', **{'Base Color': (0.25, 0.25, 0.25), 'Metallic': 1.0, 'Roughness': 0.35})
 
-plate = bpy.data.materials.get('Material.027')
-if plate:
-    pn = plate.node_tree
-    pb = bsdf(plate)
-    tc = pn.nodes.new('ShaderNodeTexCoord')
-    sep = pn.nodes.new('ShaderNodeSeparateXYZ')
-    comb = pn.nodes.new('ShaderNodeCombineXYZ')
-    pn.links.new(tc.outputs['Generated'], sep.inputs[0])
-    pn.links.new(sep.outputs['X'], comb.inputs['X'])
-    pn.links.new(sep.outputs['Z'], comb.inputs['Y'])
-    img = pn.nodes.new('ShaderNodeTexImage')
-    img.image = bpy.data.images.load(A('tex', 'plate.png'))
-    img.extension = 'EXTEND'
-    pn.links.new(comb.outputs[0], img.inputs['Vector'])
-    for l in list(pb.inputs['Base Color'].links):
-        pn.links.remove(l)
-    pn.links.new(img.outputs['Color'], pb.inputs['Base Color'])
-    pb.inputs['Roughness'].default_value = 0.4
-    pb.inputs['Metallic'].default_value = 0.0
+# Number plate: a European plate that reads CARDANIC (tools/make-plate.py), laid on the model's blank front plate.
+# The blank plate is found by casting rays at the nose: its material, then how far it reaches sideways, up and down.
+bpy.context.view_layer.update()
+_dg = bpy.context.evaluated_depsgraph_get()
+
+
+def nose_hit(x, z):
+    hit, loc, nor, idx, obj, _m = scene.ray_cast(_dg, Vector((x, -4.0, z)), Vector((0, 1, 0)))
+    if not hit:
+        return None, None, None
+    return (obj.material_slots[obj.data.polygons[idx].material_index].material.name if obj.material_slots else ''), loc, nor
+
+
+PLATE_Z = 0.46
+_pm, _pc, _pn = nose_hit(0.0, PLATE_Z)
+if _pm:
+    def reach(dx, dz):
+        k = 0
+        while k < 400 and nose_hit(dx * 0.002 * (k + 1), PLATE_Z + dz * 0.002 * (k + 1))[0] == _pm:
+            k += 1
+        return 0.002 * k
+    half_w, up_h, down_h = reach(1, 0), reach(0, 1), reach(0, -1)
+    zc = PLATE_Z + (up_h - down_h) / 2
+    _pm2, _pc, _pn = nose_hit(0.0, zc)
+    pn_ = _pn.normalized()
+    pup = (Vector((0, 0, 1)) - pn_ * pn_.z).normalized()
+    pw = min(2 * half_w - 0.004, (up_h + down_h - 0.004) * 520 / 110)
+    ph = pw * 110 / 520
+    pme = bpy.data.meshes.new('number_plate')
+    pme.from_pydata([tuple(_pc + Vector((sx * pw / 2, 0, 0)) + pup * (sz * ph / 2) + pn_ * 0.0025) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))],
+                    [], [(0, 1, 2, 3)])
+    puv = pme.uv_layers.new(name='UVMap')
+    for lp, uv_ in zip(pme.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+        puv.data[lp.index].uv = uv_
+    pmat = bpy.data.materials.new('number_plate')
+    pmat.use_nodes = True
+    ppb = bsdf(pmat)
+    pimg = pmat.node_tree.nodes.new('ShaderNodeTexImage')
+    pimg.image = bpy.data.images.load(A('tex', 'plate.png'))
+    pimg.extension = 'EXTEND'
+    pmat.node_tree.links.new(pimg.outputs['Color'], ppb.inputs['Base Color'])
+    ppb.inputs['Roughness'].default_value = 0.34
+    ppb.inputs['Coat Weight'].default_value = 0.4
+    ppb.inputs['Coat Roughness'].default_value = 0.12
+    pme.materials.append(pmat)
+    car_coll.objects.link(bpy.data.objects.new('number_plate', pme))
+    print('PLATE on', _pm, 'field %.3f x %.3f m, plate %.3f x %.3f m at z %.3f' % (2 * half_w, up_h + down_h, pw, ph, zc))
+else:
+    print('PLATE: the blank plate was not found, no plate')
+
+# BMW roundel on the nose. The model has the badge there as plain coloured faces under a grey cover that renders
+# opaque, so it reads as a dark blob. The roundel texture the model uses on its wheel caps is laid over it as a
+# slightly domed 84 mm badge.
+bpy.context.view_layer.update()
+_hit, _loc, _nor, *_ = scene.ray_cast(bpy.context.evaluated_depsgraph_get(), Vector((0, -4.0, 0.7155)), Vector((0, 1, 0)))
+if _hit:
+    n_ = _nor.normalized()
+    up_ = (Vector((0, 0, 1)) - n_ * n_.z).normalized()          # up the nose, where the top of the badge points
+    right_ = Vector((1, 0, 0))
+    BR, RINGS, SEGS = 0.042, 8, 72
+    bv, bf, buv = [_loc + n_ * 0.0028], [], [(0.5, 0.5)]
+    for i in range(1, RINGS + 1):
+        t = i / RINGS
+        for j in range(SEGS):
+            a = 2 * math.pi * j / SEGS
+            bv.append(_loc + right_ * (BR * t * math.cos(a)) + up_ * (BR * t * math.sin(a)) + n_ * (0.0022 * (1 - t ** 4) + 0.0006))
+            # the texture is stored top-down (glTF), hence the flipped v
+            buv.append((0.5 + 0.5 * t * math.cos(a), 0.5 - 0.5 * t * math.sin(a)))
+    for j in range(SEGS):
+        bf.append((0, 1 + j, 1 + (j + 1) % SEGS))
+    for i in range(1, RINGS):
+        for j in range(SEGS):
+            a0, a1 = 1 + (i - 1) * SEGS + j, 1 + (i - 1) * SEGS + (j + 1) % SEGS
+            bf.append((a0, a0 + SEGS, a1 + SEGS, a1))
+    bme = bpy.data.meshes.new('hood_badge')
+    bme.from_pydata([tuple(v) for v in bv], [], bf)
+    uvl = bme.uv_layers.new(name='UVMap')
+    for lp in bme.loops:
+        uvl.data[lp.index].uv = buv[lp.vertex_index]
+    for pl in bme.polygons:
+        pl.use_smooth = True
+    bm_ = bpy.data.materials.new('hood_badge')
+    bm_.use_nodes = True
+    bp_ = bsdf(bm_)
+    bimg = bm_.node_tree.nodes.new('ShaderNodeTexImage')
+    bimg.image = bpy.data.images.load(A('g80', 'textures', 'Material.007_baseColor.png'), check_existing=True)
+    bimg.extension = 'EXTEND'
+    bm_.node_tree.links.new(bimg.outputs['Color'], bp_.inputs['Base Color'])
+    bp_.inputs['Roughness'].default_value = 0.22
+    bp_.inputs['Coat Weight'].default_value = 1.0
+    bp_.inputs['Coat Roughness'].default_value = 0.04
+    bme.materials.append(bm_)
+    badge = bpy.data.objects.new('hood_badge', bme)
+    car_coll.objects.link(badge)
+    print('BADGE at', tuple(round(c, 3) for c in _loc), 'normal', tuple(round(c, 2) for c in n_))
+else:
+    print('BADGE: the nose was not found, no badge')
 
 # wheel rigs: classify mesh islands of each wheel-material chunk by corner (one pass, union-find), split per corner
 import bmesh
@@ -249,48 +351,207 @@ for (axle, side), objs in corners.items():
     spin_wheels.append(hub)
 print('WHEELS', len(spin_wheels), {f'{k[0]:.2f},{k[1]}': len(v) for k, v in corners.items()})
 
-# ================================================================ driveshaft (UDS parametric pipeline)
+# ================================================================ driveshaft (the configurator's own model)
+# tools/export-hero-shaft.mjs writes the shaft that /custom shows as a glTF, axis +X, its middle at the origin.
+# Everything that turns hangs under the node "shaft"; the centre bearing carrier, which stands still, under "stand".
 
-with bpy.data.libraries.load(os.path.join(UDS, 'studio.blend'), link=False) as (src, dst):
-    dst.collections = ['Driveshaft']
-shaft_coll = dst.collections[0]
+LAY = json.load(open(A('shaft', 'hero_shaft.json')))['layout']
+L_SHAFT = LAY['L']
+_before = set(bpy.data.objects)
+bpy.ops.import_scene.gltf(filepath=A('shaft', 'hero_shaft.glb'))
+shaft_objs = [o for o in bpy.data.objects if o not in _before]
+shaft_coll = bpy.data.collections.new('Driveshaft')
 scene.collection.children.link(shaft_coll)
-L = json.load(open(os.path.join(UDS, 'layout.json')))
-lt = L['marks']['left_tip'] / 1000.0
-x_cb = L['marks']['cb'][0] / 1000.0
+for o in shaft_objs:
+    for c in list(o.users_collection):
+        c.objects.unlink(o)
+    shaft_coll.objects.link(o)
+bpy.context.view_layer.update()
+# radius of the bolted faces at both ends (the CV outer races), read off the meshes: the companion flanges match them
+end_r = {-1: 0.0, 1: 0.0}
+for o in shaft_objs:
+    if o.type != 'MESH':
+        continue
+    mw = o.matrix_world
+    for v in o.data.vertices:
+        c = mw @ v.co
+        for s in (-1, 1):
+            if abs(c.x - s * L_SHAFT / 2) < 0.006:
+                end_r[s] = max(end_r[s], math.hypot(c.y, c.z))
 pitch = math.atan2(Z_DIFF - Z_OUT, Y_DIFF - Y_OUT)
 shaft_root = bpy.data.objects.new('shaft_root', None)
 shaft_coll.objects.link(shaft_root)
 shaft_root.matrix_world = (Matrix.Translation((0, Y_OUT, Z_OUT)) @ Matrix.Rotation(pitch, 4, 'X')
-                           @ Matrix.Rotation(math.radians(90), 4, 'Z') @ Matrix.Translation((-lt, 0, 0)))
+                           @ Matrix.Rotation(math.radians(90), 4, 'Z') @ Matrix.Translation((L_SHAFT / 2, 0, 0)))
 shaft_spin = bpy.data.objects.new('shaft_spin', None)
 shaft_coll.objects.link(shaft_spin)
 shaft_spin.parent = shaft_root
-n_static = 0
-for o in list(shaft_coll.objects):
-    if o in (shaft_root, shaft_spin) or o.type != 'MESH' or o.parent is not None:
-        continue
-    if o.name.split('.')[0] == 'ply_28':
-        o.parent = shaft_root
-        o.rotation_mode = 'XYZ'
-        o.rotation_euler.x += math.pi            # bracket feet up, bolted to the tunnel
-        n_static += 1
-    else:
-        o.parent = shaft_spin
+turning = next(o for o in shaft_objs if o.parent is None and o.name.split('.')[0] == 'shaft')
+standing = next(o for o in shaft_objs if o.parent is None and o.name.split('.')[0] == 'stand')
+turning.parent = shaft_spin
+standing.parent = shaft_root
+standing.rotation_mode = 'XYZ'
+standing.rotation_euler = (math.pi, 0, 0)        # carrier feet up, bolted to the tunnel
+x_cb = LAY['ranges']['centers'][0]['bearing']
 bpy.context.view_layer.update()
 yc_world = (shaft_root.matrix_world @ Vector((x_cb, 0, 0))).y
-M_ANOD = principled('carrier_black_anodised', (0.02, 0.02, 0.022), metallic=0.85, rough=0.32)
+
+# Cycles look of the viewer's materials, by the name the exporter gave them (their key in the viewer's table).
+# Entries without `base` keep the exported texture (label, arrows, bearing cap stamp); normal maps always stay.
+SHAFT_LOOK = {
+    'paint': dict(base=(0.020, 0.020, 0.022), metal=0.0, rough=0.5, coat=0.15, coat_rough=0.4, bump=(0.5, 900.0)),
+    'forged': dict(base=(0.020, 0.020, 0.022), metal=0.0, rough=0.5, coat=0.15, coat_rough=0.4, bump=(0.5, 900.0)),
+    'tube': dict(base=(0.013, 0.013, 0.015), metal=0.0, rough=0.36, coat=0.3, coat_rough=0.28, bump=(0.22, 1500.0)),
+    'weld': dict(base=(0.015, 0.015, 0.017), metal=0.0, rough=0.44, coat=0.2, coat_rough=0.36),
+    'weight': dict(base=(0.015, 0.015, 0.017), metal=0.0, rough=0.44, coat=0.2, coat_rough=0.36),
+    'machined': dict(base=(0.66, 0.66, 0.67), metal=1.0, rough=0.2, aniso=0.6),
+    'faced': dict(base=(0.60, 0.60, 0.61), metal=1.0, rough=0.28),
+    'steel': dict(base=(0.62, 0.62, 0.63), metal=1.0, rough=0.26),
+    'darkSteel': dict(base=(0.22, 0.225, 0.24), metal=1.0, rough=0.36),
+    'cup': dict(metal=0.45, rough=0.32, coat=0.3, coat_rough=0.3),
+    'spot': dict(base=(0.18, 0.185, 0.19), metal=0.9, rough=0.36),
+    'cross': dict(base=(0.36, 0.36, 0.38), metal=1.0, rough=0.4, bump=(0.15, 1500.0)),
+    'oxide': dict(base=(0.10, 0.10, 0.105), metal=0.9, rough=0.26),
+    'blackOxide': dict(base=(0.06, 0.06, 0.065), metal=0.85, rough=0.4),
+    'splines': dict(base=(0.30, 0.31, 0.33), metal=1.0, rough=0.5),
+    'zinc': dict(base=(0.62, 0.63, 0.63), metal=1.0, rough=0.3),
+    'zincDark': dict(base=(0.42, 0.43, 0.44), metal=1.0, rough=0.36),
+    'bronze': dict(base=(0.62, 0.42, 0.30), metal=1.0, rough=0.3),
+    'seal': dict(base=(0.02, 0.02, 0.022), metal=0.0, rough=0.5),
+    'rubber': dict(base=(0.022, 0.022, 0.024), metal=0.0, rough=0.72, bump=(0.1, 2500.0)),
+    'rubberDisc': dict(base=(0.03, 0.03, 0.032), metal=0.0, rough=0.72, bump=(0.1, 2500.0)),
+    'billet': dict(base=(0.76, 0.77, 0.80), metal=1.0, rough=0.22, aniso=0.4),
+    'billetBare': dict(base=(0.80, 0.81, 0.83), metal=1.0, rough=0.28, aniso=0.5),
+    'anodized': dict(base=(0.030, 0.031, 0.035), metal=0.55, rough=0.34, coat=0.12, coat_rough=0.4),
+    'cast': dict(base=(0.60, 0.61, 0.63), metal=1.0, rough=0.55, bump=(0.3, 900.0)),
+    'bracket': dict(base=(0.02, 0.02, 0.022), metal=0.55, rough=0.5, coat=0.3, coat_rough=0.3),
+    'pu85': dict(base=(0.72, 0.13, 0.008), metal=0.0, rough=0.4, coat=0.35, coat_rough=0.28),
+    'pu95': dict(base=(0.62, 0.085, 0.006), metal=0.0, rough=0.38, coat=0.35, coat_rough=0.28),
+    'puDeep': dict(base=(0.10, 0.02, 0.003), metal=0.0, rough=0.6),
+    'insert': dict(base=(0.012, 0.012, 0.014), metal=0.0, rough=0.62),
+    'accent': dict(base=(1.0, 0.11, 0.008), metal=0.0, rough=0.42, coat=0.45, coat_rough=0.3),
+    'label': dict(metal=0.0, rough=0.42),
+    'arrow': dict(metal=0.0, rough=0.42),
+}
+
+
+def shaft_look(mat):
+    spec = SHAFT_LOOK.get(mat.name.split('.')[0])
+    if not spec or not mat.use_nodes:
+        return False
+    nt = mat.node_tree
+    p = bsdf(mat)
+
+    def put(sock, v):
+        s = p.inputs[sock]
+        for l in list(s.links):
+            nt.links.remove(l)
+        s.default_value = (*v, 1) if isinstance(v, tuple) else v
+    if 'base' in spec:
+        put('Base Color', spec['base'])
+    put('Metallic', spec['metal'])
+    put('Roughness', spec['rough'])
+    put('Coat Weight', spec.get('coat', 0.0))
+    put('Coat Roughness', spec.get('coat_rough', 0.03))
+    if spec.get('aniso'):
+        put('Anisotropic', spec['aniso'])
+    if spec.get('bump') and not p.inputs['Normal'].links:
+        strength, scale = spec['bump']
+        tc = nt.nodes.new('ShaderNodeTexCoord')
+        nz = nt.nodes.new('ShaderNodeTexNoise')
+        nz.inputs['Scale'].default_value = scale
+        nz.inputs['Detail'].default_value = 6.0
+        bp = nt.nodes.new('ShaderNodeBump')
+        bp.inputs['Strength'].default_value = strength
+        bp.inputs['Distance'].default_value = 0.00005
+        nt.links.new(tc.outputs['Object'], nz.inputs['Vector'])
+        nt.links.new(nz.outputs['Fac'], bp.inputs['Height'])
+        nt.links.new(bp.outputs['Normal'], p.inputs['Normal'])
+    return True
+
+
+shaft_mats = {s.material for o in shaft_objs if o.type == 'MESH' for s in o.material_slots if s.material}
+unknown = sorted(m.name for m in shaft_mats if not shaft_look(m))
+print('SHAFT objects', len(shaft_objs), 'length', L_SHAFT, 'carrier y', round(yc_world, 3), 'end radii', end_r, 'no look for', unknown)
+
+
+def turned(name, profile, mat, parent, steps=96):
+    """Solid of revolution about the shaft axis: profile = [(x, radius), ...] in the shaft's frame, closed on the axis."""
+    verts, faces = [], []
+    n = len(profile)
+    for i in range(steps):
+        a = 2 * math.pi * i / steps
+        for x, r in profile:
+            verts.append((x, r * math.cos(a), r * math.sin(a)))
+    for i in range(steps):
+        j = (i + 1) % steps
+        for k in range(n - 1):
+            faces.append((i * n + k, j * n + k, j * n + k + 1, i * n + k + 1))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.materials.append(mat)
+    for pl in me.polygons:
+        pl.use_smooth = True
+    o = bpy.data.objects.new(name, me)
+    shaft_coll.objects.link(o)
+    o.parent = parent
+    o.modifiers.new('weld', 'WELD').merge_threshold = 1e-6
+    o.modifiers.new('edges', 'EDGE_SPLIT').split_angle = math.radians(28)
+    return o
+
+
+# companion flanges: the gearbox output flange and the diff pinion flange the CV joints bolt to. Each sits on its
+# shaft with a long hub that runs into the housing, so the driveline reads as one bolted assembly.
+M_FLANGE = principled('companion_flange', (0.34, 0.345, 0.36), metallic=1.0, rough=0.34)
+xf, xr = -L_SHAFT / 2, L_SHAFT / 2
+rf, rr = (end_r[-1] or 0.058) - 0.0006, (end_r[1] or 0.058) - 0.0006
+hub_f = (Y_OUT - GEARBOX_TAIL_Y) + 0.012          # the hub reaches into the gearbox tail housing
+hub_r = (DIFF_NOSE_Y - Y_DIFF) + 0.02             # and into the nose of the diff
+turned('gearbox_output_flange', [(xf, 0.0), (xf, rf - 0.0008), (xf - 0.0008, rf), (xf - 0.0112, rf), (xf - 0.012, rf - 0.0008),
+                                 (xf - 0.012, 0.036), (xf - 0.017, 0.031), (xf - hub_f, 0.031), (xf - hub_f, 0.0)], M_FLANGE, shaft_spin)
+turned('diff_pinion_flange', [(xr, 0.0), (xr, rr - 0.0008), (xr + 0.0008, rr), (xr + 0.0112, rr), (xr + 0.012, rr - 0.0008),
+                              (xr + 0.012, 0.038), (xr + 0.017, 0.033), (xr + hub_r, 0.033), (xr + hub_r, 0.0)], M_FLANGE, shaft_spin)
+
+# ---------------------------------------------------------------- inclination
+# The exported shaft is one straight line. In the car it is a broken one: the gearbox flange and the outer race of the
+# front CV joint stay on the gearbox axis, the front section runs from that joint down to the centre joint, the rear
+# section from there to the rear CV joint, whose outer race stays on the pinion axis. A lattice that stands still
+# (the shaft turns inside it) moves every section onto that line; the angles are a few degrees, so parts keep shape.
+x_a = -L_SHAFT / 2 + 0.024                                    # centre of the front CV joint
+x_b = L_SHAFT / 2 - 0.024                                     # centre of the rear CV joint
+x_c = LAY['ranges']['centers'][0]['a'] + LAY['joints'][0]     # centre of the U-joint behind the centre bearing
+
+
+def line_z(x):
+    """Height of the driveline at x along the shaft (m)."""
+    if x <= x_a:
+        return Z_OUT
+    if x >= x_b:
+        return Z_DIFF
+    if x <= x_c:
+        return Z_OUT + (Z_CENTER_JOINT - Z_OUT) * (x - x_a) / (x_c - x_a)
+    return Z_CENTER_JOINT + (Z_DIFF - Z_CENTER_JOINT) * (x - x_c) / (x_b - x_c)
+
+
+LAT_U, LAT_SPAN, LAT_SIDE = 180, L_SHAFT + 0.30, 0.4
+lat_data = bpy.data.lattices.new('driveline_line')
+lat_data.points_u, lat_data.points_v, lat_data.points_w = LAT_U, 2, 2
+lat_data.interpolation_type_u = lat_data.interpolation_type_v = lat_data.interpolation_type_w = 'KEY_LINEAR'
+lattice = bpy.data.objects.new('driveline_line', lat_data)
+shaft_coll.objects.link(lattice)
+lattice.parent = shaft_root
+lattice.scale = (LAT_SPAN, LAT_SIDE, LAT_SIDE)
+for i, pt in enumerate(lat_data.points):
+    x = ((i % LAT_U) / (LAT_U - 1) - 0.5) * LAT_SPAN
+    straight = Z_OUT + (Z_DIFF - Z_OUT) * (x + L_SHAFT / 2) / L_SHAFT      # the line the shaft was placed on
+    pt.co_deform.z += (line_z(x) - straight) / LAT_SIDE
+n_bent = 0
 for o in shaft_coll.objects:
-    if o.type != 'MESH':
-        continue
-    mn_, mx_ = bbox(o)
-    cy_ = (mn_.y + mx_.y) / 2
-    radial = max(mx_.x - mn_.x, mx_.z - mn_.z) / 2
-    mat_ = o.material_slots[0].material.name if o.material_slots and o.material_slots[0].material else ''
-    if abs(cy_ - yc_world) < 0.035 and radial > 0.03 and mat_ in ('zinc_plated', 'steel_machined', 'steel_dark'):
-        o.data.materials.clear()
-        o.data.materials.append(M_ANOD)
-print('SHAFT objects', len(shaft_coll.objects), 'static', n_static, 'carrier y', round(yc_world, 3))
+    if o.type == 'MESH':
+        o.modifiers.new('driveline_line', 'LATTICE').object = lattice
+        n_bent += 1
+print('INCLINATION front section %.2f deg, rear %.2f deg, centre joint z %.3f, %d meshes' % (
+    math.degrees(math.atan2(Z_CENTER_JOINT - Z_OUT, x_c - x_a)), math.degrees(math.atan2(Z_DIFF - Z_CENTER_JOINT, x_b - x_c)), Z_CENTER_JOINT, n_bent))
 
 # ================================================================ drivetrain context (real models)
 
@@ -334,22 +595,45 @@ for o in eng_objs:
     bm.to_mesh(o.data)
     bm.free()
 bpy.context.view_layer.update()
-eng_root.scale = (0.9,) * 3
+# The model is a display engine with its radiator pack. It goes in the way a longitudinal engine sits in the car:
+# radiator at the nose behind the grille, flywheel end against the gearbox bell housing (the file has it the other
+# way round, so it is turned half a turn).
+eng_root.scale = (0.84,) * 3
+eng_root.rotation_mode = 'XYZ'
+eng_root.rotation_euler.z += math.pi
 bpy.context.view_layer.update()
 emn, emx = bbox_all(eng_objs)
-eng_root.location += Vector((-(emn.x + emx.x) / 2, -1.36 - emx.y, 0.14 - emn.z))
+eng_root.location += Vector((-(emn.x + emx.x) / 2, -1.33 - emx.y, 0.14 + DRIVELINE_UP - emn.z))
+
+
+def clean_casting(objs, color, rough, metal=1.0):
+    """Factory-fresh casting: the scanned / game textures keep their relief (normal map) but lose dirt, rust and colour."""
+    seen = set()
+    for o in objs:
+        for s in getattr(o, 'material_slots', []):
+            m = s.material
+            if not m or m in seen or not m.use_nodes:
+                continue
+            seen.add(m)
+            pb_ = bsdf(m)
+            for sock, v in (('Base Color', (*color, 1)), ('Metallic', metal), ('Roughness', rough)):
+                for l in list(pb_.inputs[sock].links):
+                    m.node_tree.links.remove(l)
+                pb_.inputs[sock].default_value = v
+
 
 gb_root, gb_objs, _ = import_gltf(A('parts', 'turbo_hydramatic_400_transmission', 'scene.gltf'), 'gearbox')
 for o in list(gb_objs):
     if o.type == 'MESH' and not (o.name.startswith('SM_TH400.002') or o.name.startswith('SM_TH400_Output')):
         bpy.data.objects.remove(o)
 gb_objs = [o for o in bpy.data.objects if o.users_collection and o.users_collection[0].name == 'gearbox']
-desaturate(gb_objs, 0.42, 0.05)
-gb_root.matrix_world = (Matrix.Translation((0, Y_OUT - 0.02, Z_OUT + 0.02)) @ Matrix.Rotation(math.radians(90), 4, 'Z')
+clean_casting(gb_objs, (0.20, 0.205, 0.215), 0.46)
+gb_root.matrix_world = (Matrix.Translation((0, GEARBOX_AT[0], GEARBOX_AT[1] + DRIVELINE_UP)) @ Matrix.Rotation(math.radians(90), 4, 'Z')
                         @ Matrix.Scale(0.85, 4) @ Matrix.Translation((-0.21, 2.505, -0.77)))
 
 df_root, df_objs, _ = import_gltf(A('parts', 'jaguar_differential_by_3d_scan_to_cad', 'scene.gltf'), 'diff')
-df_root.matrix_world = Matrix.Translation((0, Y_DIFF + 0.175, Z_DIFF + 0.005)) @ Matrix.Rotation(math.radians(-90), 4, 'Z') @ Matrix.Scale(0.01, 4)
+clean_casting(df_objs, (0.23, 0.235, 0.245), 0.5)
+df_root.matrix_world = Matrix.Translation((0, DIFF_AT[0], DIFF_AT[1])) @ Matrix.Rotation(math.radians(-90), 4, 'Z') @ Matrix.Scale(0.01, 4)
 
 M_STEEL = principled('cdn_halfshaft', (0.08, 0.08, 0.085), metallic=0.9, rough=0.35)
 M_BOOT = principled('cdn_boot', (0.015, 0.015, 0.016), rough=0.6)
@@ -374,7 +658,7 @@ for sx in (-1, 1):
     rod(f'halfshaft{sx}', 0.016, a, b, M_STEEL)
     rod(f'hs_boot_in{sx}', 0.034, a, a + d * 0.09, M_BOOT)
     rod(f'hs_boot_out{sx}', 0.036, b - d * 0.09, b, M_BOOT)
-rod('front_prop', 0.022, (0.12, Y_OUT - 0.25, 0.25), (0.12, FRONT_AXLE + 0.08, 0.27), M_STEEL)
+rod('front_prop', 0.022, (0.12, -0.67, 0.25 + DRIVELINE_UP), (0.12, FRONT_AXLE + 0.08, 0.27), M_STEEL)
 
 # ================================================================ x-ray reveal
 
@@ -492,14 +776,19 @@ wn.links.new(black.outputs[0], wmix.inputs[2])
 wn.links.new(wmix.outputs[0], wn.nodes['World Output'].inputs['Surface'])
 
 
+def side(p):
+    """Coordinates below were laid out for a camera on -X; SIDE = +1 moves camera and lights to the car's left."""
+    return (-SIDE * p[0], p[1], p[2])
+
+
 def area(name, size, size_y, loc, target, energy, color=(1, 0.98, 0.95)):
     ld = bpy.data.lights.new(name, 'AREA')
     ld.shape = 'RECTANGLE'
     ld.size, ld.size_y, ld.energy, ld.color = size, size_y, energy, color
     o = bpy.data.objects.new(name, ld)
     scene.collection.objects.link(o)
-    o.location = loc
-    look_at(o, target)
+    o.location = side(loc)
+    look_at(o, side(target))
     return o
 
 key = area('key_softbox', 3.0, 1.2, (0.9, 1.4, 4.2), (0, 0.6, 0), 240)
@@ -556,20 +845,20 @@ KEYS = [
     (180, (-1.08, yl - 0.08, 0.33), (0.00, yl + 0.22, 0.29), 56, 5.6, (0, yl + 0.13, 0.3)),
 ]
 for f, loc, tgt, lens, fstop, fpt in KEYS:
-    cam.location = loc
+    cam.location = side(loc)
     cam.keyframe_insert('location', frame=f)
-    target.location = tgt
+    target.location = side(tgt)
     target.keyframe_insert('location', frame=f)
-    focus.location = fpt
+    focus.location = side(fpt)
     focus.keyframe_insert('location', frame=f)
     cam_data.lens = lens
     cam_data.keyframe_insert('lens', frame=f)
     cam_data.dof.aperture_fstop = fstop
     cam_data.dof.keyframe_insert('aperture_fstop', frame=f)
-for f, e in ((F0, 0), (96, 0), (130, 45), (F1, 60)):
+for f, e in ((F0, 0), (96, 0), (130, 30), (F1, 38)):
     reveal.data.energy = e
     reveal.data.keyframe_insert('energy', frame=f)
-for f, e in ((F0, 0), (100, 0), (130, 9), (F1, 7)):
+for f, e in ((F0, 0), (100, 0), (130, 7), (F1, 5.5)):
     reveal_top.data.energy = e
     reveal_top.data.keyframe_insert('energy', frame=f)
 for f, e in ((F0, 240), (100, 240), (135, 110), (F1, 90)):
@@ -583,15 +872,21 @@ for idb in (cam, target, focus, cam_data, reveal.data, reveal_top.data, key.data
 scene.render.engine = 'CYCLES'
 cy = scene.cycles
 cy.device = 'GPU'
-cy.samples = 64
-cy.adaptive_threshold = 0.02
+cy.samples = 128
+cy.adaptive_threshold = 0.012
 cy.use_denoising = True
 cy.denoiser = 'OPENIMAGEDENOISE'
+# albedo and normal guides keep the paint flake, the weld ripples and the label text through the denoiser
+cy.denoising_input_passes = 'RGB_ALBEDO_NORMAL'
+cy.denoising_prefilter = 'ACCURATE'
 cy.max_bounces, cy.diffuse_bounces, cy.glossy_bounces = 8, 2, 3
 cy.transmission_bounces, cy.transparent_max_bounces = 6, 32
 cy.caustics_reflective = cy.caustics_refractive = False
 scene.render.use_persistent_data = True
-scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1600, 900, 100
+# the scanned drivetrain models bring 4K and 8K texture sets: capped, so the scene fits an 8 GB card next to other apps
+scene.render.use_simplify = True
+cy.texture_limit_render = '2048'
+scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1920, 1080, 100
 scene.render.image_settings.file_format = 'PNG'
 scene.render.image_settings.color_depth = '8'
 vs = scene.view_settings
